@@ -1,0 +1,21 @@
+{
+  "name": "cursor-ever",
+  "version": "0.1.0",
+  "description": "Put the Cursor name back on the macOS app after the Grok Build rename.",
+  "license": "MIT",
+  "type": "module",
+  "bin": {
+    "cursor-ever": "./src/cursor-name.ts"
+  },
+  "engines": {
+    "node": ">=24"
+  },
+  "scripts": {
+    "test": "node --test src/cursor-name.test.ts",
+    "start": "node src/cursor-name.ts"
+  },
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/laststance/cursor-ever.git"
+  }
+}
