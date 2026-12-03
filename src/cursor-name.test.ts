@@ -12,6 +12,7 @@ import {
   DISPLAY_FROM,
   LIVE_APP_PATH,
   adHocSignArguments,
+  designatedRequirementPinsThisBinary,
   entitlementsAllowingMismatchedTeams,
   entitlementsXmlFromCodesign,
   launchAbortsOnElectronFramework,
@@ -162,9 +163,7 @@ test.skipIf(process.platform !== 'darwin')(
   'apply re-signs a renamed app when its signature is pinned to its cdhash',
   async () => {
     // Arrange
-    const root = await fs.mkdtemp(
-      path.join(os.tmpdir(), 'cursor-ever-signed-'),
-    )
+    const root = await fs.mkdtemp(path.join(os.tmpdir(), 'cursor-ever-signed-'))
     const appPath = path.join(root, 'Cursor.app')
     const executablePath = path.join(appPath, 'Contents', 'MacOS', 'Cursor')
     await fs.mkdir(path.dirname(executablePath), { recursive: true })
@@ -502,6 +501,25 @@ test('the recorded Team ID mismatch aborts launch until library validation is di
   assert.equal(aborts, true)
   assert.equal(loads, false)
   assert.equal(originalApp, false)
+})
+
+test('a cdhash designated requirement is the pin that rejects an official update', () => {
+  // Arrange
+  const pinned =
+    '# designated => cdhash H"4847a42f52429aad44a10fe2ddcbb46d03454cca" or cdhash H"ac5577060b00b601a45c9821cb0028aa42c5d3c9"'
+  const open = 'designated => identifier "com.todesktop.230313mzl4w4u92"'
+  const developerId =
+    'designated => anchor apple generic and certificate leaf[subject.OU] = VDXQ22DGB9'
+
+  // Act
+  const pinnedResult = designatedRequirementPinsThisBinary(pinned)
+  const openResult = designatedRequirementPinsThisBinary(open)
+  const developerIdResult = designatedRequirementPinsThisBinary(developerId)
+
+  // Assert
+  assert.equal(pinnedResult, true)
+  assert.equal(openResult, false)
+  assert.equal(developerIdResult, false)
 })
 
 test('the ad-hoc sign does not re-sign Electron Framework with --deep', () => {

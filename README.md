@@ -42,6 +42,8 @@ pnpm start -- --yes
 
 Any edit breaks the Developer ID seal. The tool then signs the outer app ad-hoc, and it does not pass `--deep`, so Electron Framework and the helpers stay on Cursor's Developer ID (`VDXQ22DGB9`). The main binary's Team ID is unset. Hardened Runtime aborts at launch (`different Team IDs`, `SIGABRT` from dyld) unless the ad-hoc signature includes `com.apple.security.cs.disable-library-validation`. The tool adds that entitlement and keeps the entitlements the app already had. `codesign --verify --deep --strict` still succeeds when this crash would happen, so after signing the tool compares the two Team IDs and fails the run if the entitlement is missing.
 
+The same sign sets the designated requirement to `identifier "com.todesktop.230313mzl4w4u92"`. ShipIt copies that requirement and checks the downloaded update against it. A default ad-hoc requirement is this binary's cdhash, which the official build does not have, so Check for Updates leaves Downloading Update and never shows Restart To Update. Apply mode re-signs when `codesign -d -r-` still shows `cdhash`, including when the name is already Cursor.
+
 macOS treats the ad-hoc app as a different app and forgets Accessibility, Screen Recording, and the other permissions you granted. Grant them again on the next launch.
 
 Reinstall Cursor to get the original signature back. An update from the app also puts the Grok Build name back, so run this tool again after an update.
