@@ -158,6 +158,83 @@ test('apply replaces the Dock name and the settings product name and leaves the 
   }
 })
 
+test.skipIf(process.platform !== 'darwin')(
+  'apply re-signs a renamed app when its signature is pinned to its cdhash',
+  async () => {
+    // Arrange
+    const root = await fs.mkdtemp(
+      path.join(os.tmpdir(), 'cursor-ever-signed-'),
+    )
+    const appPath = path.join(root, 'Cursor.app')
+    const executablePath = path.join(appPath, 'Contents', 'MacOS', 'Cursor')
+    await fs.mkdir(path.dirname(executablePath), { recursive: true })
+    await fs.copyFile('/bin/ls', executablePath)
+    await fs.writeFile(
+      path.join(appPath, 'Contents', 'Info.plist'),
+      `<?xml version="1.0" encoding="UTF-8"?>
+<plist version="1.0"><dict>
+<key>CFBundleExecutable</key><string>Cursor</string>
+<key>CFBundleIdentifier</key><string>com.todesktop.230313mzl4w4u92</string>
+<key>CFBundleName</key><string>Cursor</string>
+<key>CFBundleDisplayName</key><string>Cursor</string>
+<key>CFBundlePackageType</key><string>APPL</string>
+</dict></plist>
+`,
+    )
+    await execFileAsync('codesign', [
+      '--force',
+      '--sign',
+      '-',
+      '--identifier',
+      'com.todesktop.230313mzl4w4u92',
+      appPath,
+    ])
+
+    try {
+      // Act
+      const report = await runPatch({
+        appPath,
+        mode: 'apply',
+        yes: false,
+        backupRoot: path.join(root, 'backups'),
+      })
+      const requirement = await execFileAsync(
+        'codesign',
+        ['-d', '-r-', appPath],
+        {
+          encoding: 'utf8',
+          maxBuffer: 1024 * 1024,
+        },
+      )
+      const requirementText = `${requirement.stdout}\n${requirement.stderr}`
+      const recorded = recordingResign()
+      const second = await runPatch({
+        appPath,
+        mode: 'apply',
+        yes: false,
+        backupRoot: path.join(root, 'backups'),
+        resign: recorded.resign,
+      })
+
+      // Assert
+      assert.equal(report.changes.length, 0)
+      assert.equal(report.resigned, true)
+      assert.equal(report.backupDir, null)
+      assert.equal(
+        requirementText.includes(
+          'designated => identifier "com.todesktop.230313mzl4w4u92"',
+        ),
+        true,
+      )
+      assert.equal(requirementText.includes('cdhash'), false)
+      assert.equal(second.resigned, false)
+      assert.deepEqual(recorded.calls, [])
+    } finally {
+      await fs.rm(root, { recursive: true, force: true })
+    }
+  },
+)
+
 test('a second apply changes nothing and does not re-sign', async () => {
   // Arrange
   const fixture = await buildFixture()
@@ -442,6 +519,11 @@ test('the ad-hoc sign does not re-sign Electron Framework with --deep', () => {
   assert.equal(args.includes('--entitlements'), true)
   assert.equal(args.includes(entitlementsPath), true)
   assert.equal(args[args.length - 1], appPath)
+  // ShipIt checks the downloaded update against this requirement. A cdhash pin fails that check.
+  assert.equal(
+    args[args.indexOf('--requirements') + 1],
+    '=designated => identifier "com.todesktop.230313mzl4w4u92"',
+  )
 })
 
 test('codesign entitlements are taken from stdout when it contains a plist', () => {
@@ -568,6 +650,22 @@ test.skipIf(process.platform !== 'darwin')(
         ),
         false,
       )
+      const requirement = await execFileAsync(
+        'codesign',
+        ['-d', '-r-', appPath],
+        {
+          encoding: 'utf8',
+          maxBuffer: 1024 * 1024,
+        },
+      )
+      const requirementText = `${requirement.stdout}\n${requirement.stderr}`
+      assert.equal(
+        requirementText.includes(
+          'designated => identifier "com.todesktop.230313mzl4w4u92"',
+        ),
+        true,
+      )
+      assert.equal(requirementText.includes('cdhash'), false)
     } finally {
       await fs.rm(root, { recursive: true, force: true })
     }
