@@ -14,4 +14,4 @@ If the private reporting form is unavailable, use the contact options on the [ma
 
 The CLI reads and writes the app bundle the user passes with `--app`. The default path is `/Applications/Cursor.app`, and that path requires `--yes`. Paths that resolve outside the app or its backup directory are refused. The process runs `codesign` on that bundle. It does not collect credentials, open a network connection, or execute the edited app.
 
-CI uses CodeQL, dependency review, a production dependency audit, Socket dependency scanning, and OpenSSF Scorecard. Socket requires a configured API token and skips fork PRs. These checks help identify problems; they do not establish that the project is vulnerability-free.
+CI uses CodeQL, a production dependency audit, Socket dependency scanning, and OpenSSF Scorecard. Socket requires a configured API token and skips fork PRs. These checks help identify problems; they do not establish that the project is vulnerability-free.
