@@ -48,6 +48,9 @@ const BACKUP_MARKER = 'cursor-name-backup.json'
  */
 export type PatchMode = 'dry-run' | 'apply' | 'restore'
 
+/** Whether a dry run found the supported `Grok Build` rename. */
+export type DryRunVerdict = 'ready' | 'unsupported'
+
 /** One file the scan would change, or did change. `path` is absolute. */
 export type FileChange = {
   path: string
@@ -119,7 +122,7 @@ export function defaultBackupRoot(): string {
  *
  * @param argv - Arguments after the node binary and script path.
  * @returns Options for one run. `requireYesFor` is always {@link LIVE_APP_PATH}.
- * @throws When a flag is unknown, `--app` has no path, or both mode flags are set.
+ * @throws When a flag is unknown, `--app` has no path, or more than one mode flag is set.
  *
  * @example
  * ```ts
@@ -131,6 +134,7 @@ type ArgvState = {
   mode: PatchMode
   yes: boolean
   sawDryRun: boolean
+  sawStart: boolean
   sawRestore: boolean
 }
 
@@ -153,6 +157,13 @@ function applyArgument(
   if (argument === '--dry-run') {
     state.sawDryRun = true
     state.mode = 'dry-run'
+    return index
+  }
+  if (argument === '--start') {
+    // --start is apply, and it confirms the live /Applications/Cursor.app path.
+    state.sawStart = true
+    state.mode = 'apply'
+    state.yes = true
     return index
   }
   if (argument === '--restore') {
@@ -198,6 +209,7 @@ export function optionsFromArgv(argv: string[]): RunOptions {
     mode: 'apply',
     yes: false,
     sawDryRun: false,
+    sawStart: false,
     sawRestore: false,
   }
 
@@ -205,9 +217,12 @@ export function optionsFromArgv(argv: string[]): RunOptions {
     index = applyArgument(state, argv, index)
   }
 
-  // Mode flags are exclusive. The loop records both before this check.
-  if (state.sawDryRun && state.sawRestore) {
-    throw new Error('Use either --dry-run or --restore')
+  const modeCount = [state.sawDryRun, state.sawStart, state.sawRestore].filter(
+    (selected) => selected,
+  ).length
+  // Mode flags are exclusive. The loop records each one before this check.
+  if (modeCount > 1) {
+    throw new Error('Use only one of --dry-run, --start, or --restore')
   }
 
   return {
@@ -639,7 +654,7 @@ export async function main(argv: string[]): Promise<void> {
   }
 
   const report = await runPatch(options)
-  console.log(formatReport(report))
+  console.log(formatReport(report, stdoutUsesColor()))
 }
 
 const isMain =
@@ -1035,15 +1050,78 @@ function signatureWarning(): string {
 
 function usageText(): string {
   return [
-    'Usage: node src/cursor-name.ts [--app <path>] [--dry-run | --restore] [--yes]',
+    'npx cursor-ever --dry-run',
+    'npx cursor-ever --start',
     '',
     'Replaces the display text Grok Build with Cursor inside a macOS app bundle.',
-    'The default app is /Applications/Cursor.app and that path requires --yes.',
-    'Quit Cursor before an apply. Then grant permissions again on the next launch.',
+    'Quit Cursor before --start. Then grant permissions again on the next launch.',
+    'The default app is /Applications/Cursor.app. --start allows that path.',
+    '--yes allows it too. --app <path> chooses a bundle. --restore copies the newest backup back.',
   ].join('\n')
 }
 
-function formatReport(report: PatchReport): string {
+/** Next command when a dry run found `Grok Build`. */
+export const READY_NEXT_STEP = 'Next: npx cursor-ever --start'
+
+/** Sentence when a dry run found no `Grok Build` text. */
+export const UNSUPPORTED_VERSION =
+  'cursor-ever does not support this version yet. Wait for an update.'
+
+/**
+ * Decides whether this dry run found the supported rename.
+ * The dry-run report calls this before {@link dryRunGuidance}.
+ *
+ * @param changes - Files the scan would edit. Only `replacements` is read.
+ * @returns `ready` when the sum of `replacements` is greater than 0, otherwise `unsupported`.
+ *
+ * @example
+ * ```ts
+ * dryRunVerdict([{ replacements: 2 }])
+ * ```
+ */
+export function dryRunVerdict(
+  changes: { replacements: number }[],
+): DryRunVerdict {
+  let replacements = 0
+  for (const change of changes) {
+    replacements += change.replacements
+  }
+  // No Grok Build text means this Cursor version is outside the rename.
+  if (replacements > 0) {
+    return 'ready'
+  }
+  return 'unsupported'
+}
+
+/**
+ * Returns the one line a dry run shows under the file list.
+ * {@link main} appends it. Tests call this directly so they do not need a terminal.
+ *
+ * @param verdict - Result of {@link dryRunVerdict}.
+ * @param color - When true, wrap the line in ANSI green or red.
+ * @returns {@link READY_NEXT_STEP} or {@link UNSUPPORTED_VERSION}. ANSI codes are present only when `color` is true.
+ *
+ * @example
+ * ```ts
+ * dryRunGuidance("ready", false)
+ * ```
+ */
+export function dryRunGuidance(verdict: DryRunVerdict, color: boolean): string {
+  const sentence = verdict === 'ready' ? READY_NEXT_STEP : UNSUPPORTED_VERSION
+  if (!color) {
+    return sentence
+  }
+  // Green is the next command. Red is the unsupported version.
+  const open = verdict === 'ready' ? '\x1b[32m' : '\x1b[31m'
+  return `${open}${sentence}\x1b[0m`
+}
+
+function stdoutUsesColor(): boolean {
+  // An empty NO_COLOR is still set, so color stays off.
+  return process.stdout.isTTY === true && process.env.NO_COLOR === undefined
+}
+
+function formatReport(report: PatchReport, color: boolean): string {
   const replacements = report.changes.reduce(
     (sum, change) => sum + change.replacements,
     0,
@@ -1057,6 +1135,10 @@ function formatReport(report: PatchReport): string {
   }
   if (report.backupDir !== null) {
     lines.push(`backup\t${report.backupDir}`)
+  }
+  // Apply and restore keep their previous report. Only a dry run adds the next step.
+  if (report.mode === 'dry-run') {
+    lines.push(dryRunGuidance(dryRunVerdict(report.changes), color))
   }
   return lines.join('\n')
 }

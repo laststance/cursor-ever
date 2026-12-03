@@ -13,6 +13,8 @@ import {
   LIVE_APP_PATH,
   adHocSignArguments,
   designatedRequirementPinsThisBinary,
+  dryRunGuidance,
+  dryRunVerdict,
   entitlementsAllowingMismatchedTeams,
   entitlementsXmlFromCodesign,
   launchAbortsOnElectronFramework,
@@ -757,7 +759,7 @@ test('help prints usage and leaves the exit code unset', async () => {
     // Assert
     assert.equal(
       lines.join('\n'),
-      'Usage: node src/cursor-name.ts [--app <path>] [--dry-run | --restore] [--yes]\n\nReplaces the display text Grok Build with Cursor inside a macOS app bundle.\nThe default app is /Applications/Cursor.app and that path requires --yes.\nQuit Cursor before an apply. Then grant permissions again on the next launch.',
+      'npx cursor-ever --dry-run\nnpx cursor-ever --start\n\nReplaces the display text Grok Build with Cursor inside a macOS app bundle.\nQuit Cursor before --start. Then grant permissions again on the next launch.\nThe default app is /Applications/Cursor.app. --start allows that path.\n--yes allows it too. --app <path> chooses a bundle. --restore copies the newest backup back.',
     )
     assert.equal(process.exitCode, undefined)
   } finally {
@@ -813,6 +815,168 @@ test('dry-run from the CLI reports the fixture and leaves Grok Build on disk', a
     )
   } finally {
     console.log = log
+    await fs.rm(fixture.root, { recursive: true, force: true })
+  }
+})
+
+test('--start yields mode apply and yes true', () => {
+  // Arrange
+  const argv = ['--start']
+
+  // Act
+  const options = optionsFromArgv(argv)
+
+  // Assert
+  assert.equal(options.mode, 'apply')
+  assert.equal(options.yes, true)
+  assert.equal(options.appPath, '/Applications/Cursor.app')
+})
+
+test('--start with --dry-run throws', () => {
+  // Arrange
+  const argv = ['--start', '--dry-run']
+
+  // Act
+  const read = () => optionsFromArgv(argv)
+
+  // Assert
+  assert.throws(read, {
+    message: 'Use only one of --dry-run, --start, or --restore',
+  })
+})
+
+test('a change list with replacements is ready', () => {
+  // Arrange
+  const changes = [{ replacements: 1 }, { replacements: 2 }]
+
+  // Act
+  const verdict = dryRunVerdict(changes)
+
+  // Assert
+  assert.equal(verdict, 'ready')
+})
+
+test('an empty change list is unsupported', () => {
+  // Arrange
+  const empty: { replacements: number }[] = []
+  const zeros = [{ replacements: 0 }]
+
+  // Act
+  const emptyVerdict = dryRunVerdict(empty)
+  const zeroVerdict = dryRunVerdict(zeros)
+
+  // Assert
+  assert.equal(emptyVerdict, 'unsupported')
+  assert.equal(zeroVerdict, 'unsupported')
+})
+
+test('colored guidance contains the sentence and the ANSI code', () => {
+  // Arrange
+  const ready = 'ready' as const
+  const unsupported = 'unsupported' as const
+
+  // Act
+  const readyLine = dryRunGuidance(ready, true)
+  const unsupportedLine = dryRunGuidance(unsupported, true)
+
+  // Assert
+  assert.equal(readyLine, '\x1b[32mNext: npx cursor-ever --start\x1b[0m')
+  assert.equal(
+    unsupportedLine,
+    '\x1b[31mcursor-ever does not support this version yet. Wait for an update.\x1b[0m',
+  )
+})
+
+test('plain guidance does not contain an escape', () => {
+  // Arrange
+  const ready = 'ready' as const
+  const unsupported = 'unsupported' as const
+
+  // Act
+  const readyLine = dryRunGuidance(ready, false)
+  const unsupportedLine = dryRunGuidance(unsupported, false)
+
+  // Assert
+  assert.equal(readyLine, 'Next: npx cursor-ever --start')
+  assert.equal(
+    unsupportedLine,
+    'cursor-ever does not support this version yet. Wait for an update.',
+  )
+  assert.equal(readyLine.includes('\x1b'), false)
+  assert.equal(unsupportedLine.includes('\x1b'), false)
+})
+
+test('a dry-run report ends with the next command when there are replacements', async () => {
+  // Arrange
+  const fixture = await buildFixture()
+  const lines: string[] = []
+  const log = console.log
+  console.log = (message?: unknown): void => {
+    lines.push(String(message))
+  }
+  const previousNoColor = process.env.NO_COLOR
+  process.env.NO_COLOR = '1'
+
+  try {
+    // Act
+    await main(['--app', fixture.appPath, '--dry-run'])
+
+    // Assert
+    assert.equal(
+      lines.join('\n').endsWith('Next: npx cursor-ever --start'),
+      true,
+    )
+  } finally {
+    console.log = log
+    if (previousNoColor === undefined) {
+      delete process.env.NO_COLOR
+    } else {
+      process.env.NO_COLOR = previousNoColor
+    }
+    await fs.rm(fixture.root, { recursive: true, force: true })
+  }
+})
+
+test('a dry-run report ends with the unsupported sentence when there are none', async () => {
+  // Arrange
+  const fixture = await buildFixture()
+  await fs.writeFile(
+    path.join(fixture.appPath, STRINGS_RELATIVE),
+    CURSOR_STRINGS,
+  )
+  await fs.writeFile(
+    path.join(fixture.appPath, PRODUCT_RELATIVE),
+    '{"nameShort":"Cursor"}\n',
+  )
+  await fs.writeFile(path.join(fixture.appPath, SCRIPT_RELATIVE), CURSOR_SCRIPT)
+  const lines: string[] = []
+  const log = console.log
+  console.log = (message?: unknown): void => {
+    lines.push(String(message))
+  }
+  const previousNoColor = process.env.NO_COLOR
+  process.env.NO_COLOR = '1'
+
+  try {
+    // Act
+    await main(['--app', fixture.appPath, '--dry-run'])
+
+    // Assert
+    assert.equal(
+      lines
+        .join('\n')
+        .endsWith(
+          'cursor-ever does not support this version yet. Wait for an update.',
+        ),
+      true,
+    )
+  } finally {
+    console.log = log
+    if (previousNoColor === undefined) {
+      delete process.env.NO_COLOR
+    } else {
+      process.env.NO_COLOR = previousNoColor
+    }
     await fs.rm(fixture.root, { recursive: true, force: true })
   }
 })

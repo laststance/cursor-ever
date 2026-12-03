@@ -22,6 +22,19 @@ macOS, Node.js 26.14.0, and the pnpm version pinned in `package.json`.
 
 ## Run
 
+Quit Cursor before `--start`.
+
+```sh
+npx cursor-ever --dry-run
+npx cursor-ever --start
+```
+
+`--dry-run` lists the files it would change. When the app contains `Grok Build`, the last line is `Next: npx cursor-ever --start`. When the app contains no `Grok Build` text, the last line is `cursor-ever does not support this version yet. Wait for an update.`
+
+`--start` edits `/Applications/Cursor.app`. `--yes` allows that same path for `--restore` and for a run without `--start`. A copy in another folder does not need `--yes`. Pass `--app /path/to/Cursor.app` to choose a bundle.
+
+Contributors clone the repository and run it from the checkout:
+
 ```sh
 git clone https://github.com/laststance/cursor-ever.git
 cd cursor-ever
@@ -30,13 +43,7 @@ pnpm test
 pnpm start -- --dry-run
 ```
 
-Quit Cursor, then apply the change to the installed app:
-
-```sh
-pnpm start -- --yes
-```
-
-`--yes` is required only for `/Applications/Cursor.app`. A copy in another folder does not need it. Pass `--app /path/to/Cursor.app` to choose a bundle.
+Publish with `npm publish` from a clean tree after `pnpm install`. `prepublishOnly` builds `dist`.
 
 ## Signature
 
@@ -51,7 +58,7 @@ Reinstall Cursor to get the original signature back. An update from the app also
 Restore the previous text with:
 
 ```sh
-pnpm start -- --restore --yes
+npx cursor-ever --restore --yes
 ```
 
 Restore does not bring back the Developer ID signature.
