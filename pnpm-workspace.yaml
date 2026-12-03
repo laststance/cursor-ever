@@ -1,0 +1,3 @@
+allowBuilds:
+  unrs-resolver: true # eslint-config-ts-prefixer's import resolver
+minimumReleaseAge: 1440

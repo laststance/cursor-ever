@@ -10,12 +10,40 @@
   "engines": {
     "node": ">=24"
   },
+  "packageManager": "pnpm@12.25.1+sha512.a6c677d7034d3d79af136f33db33cd6d4133d73fa565a06bd64a8f096d2537dd87a08d68e18ff377771ff51c18e2ec31be03b44670eb19e241890eae3aed016a",
   "scripts": {
-    "test": "node --test src/cursor-name.test.ts",
-    "start": "node src/cursor-name.ts"
+    "start": "node src/cursor-name.ts",
+    "build": "node ./node_modules/typescript-compiler/bin/tsc -p tsconfig.build.json",
+    "typecheck": "node ./node_modules/typescript-compiler/bin/tsc -p .",
+    "lint": "eslint . --concurrency=auto --max-warnings=0",
+    "lint:fix": "eslint . --fix --concurrency=auto --max-warnings=0",
+    "format": "prettier --write .",
+    "format:check": "prettier --check .",
+    "check:docs": "node scripts/check-docs-links.mjs",
+    "test": "vitest run",
+    "test:coverage": "vitest run --coverage",
+    "health": "fallow health --fail-on-issues",
+    "dupes": "fallow dupes --fail-on-issues",
+    "dead-code": "fallow dead-code --fail-on-issues",
+    "architecture": "fallow architecture --fail-on-issues",
+    "flags": "fallow flags",
+    "security": "fallow security",
+    "check": "pnpm format:check && pnpm check:docs && pnpm lint && pnpm typecheck && pnpm test:coverage && pnpm health && pnpm dupes && pnpm dead-code && pnpm architecture && pnpm flags && pnpm security && pnpm build",
+    "verify": "pnpm check && pnpm audit --prod"
   },
   "repository": {
     "type": "git",
     "url": "git+https://github.com/laststance/cursor-ever.git"
+  },
+  "devDependencies": {
+    "@types/node": "26.6.11",
+    "@vitest/coverage-v8": "5.1.2",
+    "eslint": "10.16.0",
+    "eslint-config-ts-prefixer": "5.1.0",
+    "fallow": "3.52.0",
+    "prettier": "3.10.1",
+    "typescript": "~6.0.3",
+    "typescript-compiler": "npm:typescript@^7.0.2",
+    "vitest": "5.1.2"
   }
 }
