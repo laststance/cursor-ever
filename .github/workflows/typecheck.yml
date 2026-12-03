@@ -1,28 +1,21 @@
 name: TypeCheck
-
 on:
   push:
     branches: [main]
   pull_request:
     branches: [main]
-
 permissions:
   contents: read
-
 concurrency:
   group: typecheck-${{ github.ref }}
   cancel-in-progress: true
-
 jobs:
   typecheck:
-    name: TypeCheck
     runs-on: ubuntu-latest
+    timeout-minutes: 20
     steps:
-      - uses: actions/checkout@de0fac2e4500dabe0009e67214ff5f5447ce83dd # v6.0.2
-
-      - name: Prepare environment
-        uses: ./.github/actions/prepare
-
-      - name: Run TypeCheck
-        # package.json has no typecheck script. test is the only check.
-        run: pnpm test
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: ./.github/actions/prepare
+      - run: pnpm typecheck

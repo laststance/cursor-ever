@@ -455,17 +455,19 @@ test('re-sign adds the Electron Framework entitlement when the app has none', ()
   assert.equal(signed.includes('<plist'), true)
 })
 
-test('ad-hoc re-sign embeds the entitlement that lets a Developer ID Electron Framework load', async () => {
-  // Arrange
-  const root = await fs.mkdtemp(path.join(os.tmpdir(), 'cursor-ever-resign-'))
-  const appPath = path.join(root, 'Example.app')
-  const executablePath = path.join(appPath, 'Contents', 'MacOS', 'Example')
-  const entitlementsPath = path.join(root, 'entitlements.plist')
-  await fs.mkdir(path.dirname(executablePath), { recursive: true })
-  await fs.copyFile('/bin/ls', executablePath)
-  await fs.writeFile(
-    path.join(appPath, 'Contents', 'Info.plist'),
-    `<?xml version="1.0" encoding="UTF-8"?>
+test.skipIf(process.platform !== 'darwin')(
+  'ad-hoc re-sign embeds the entitlement that lets a Developer ID Electron Framework load',
+  async () => {
+    // Arrange
+    const root = await fs.mkdtemp(path.join(os.tmpdir(), 'cursor-ever-resign-'))
+    const appPath = path.join(root, 'Example.app')
+    const executablePath = path.join(appPath, 'Contents', 'MacOS', 'Example')
+    const entitlementsPath = path.join(root, 'entitlements.plist')
+    await fs.mkdir(path.dirname(executablePath), { recursive: true })
+    await fs.copyFile('/bin/ls', executablePath)
+    await fs.writeFile(
+      path.join(appPath, 'Contents', 'Info.plist'),
+      `<?xml version="1.0" encoding="UTF-8"?>
 <plist version="1.0"><dict>
 <key>CFBundleExecutable</key><string>Example</string>
 <key>CFBundleIdentifier</key><string>com.example.fixture</string>
@@ -473,57 +475,62 @@ test('ad-hoc re-sign embeds the entitlement that lets a Developer ID Electron Fr
 <key>CFBundlePackageType</key><string>APPL</string>
 </dict></plist>
 `,
-  )
-  await fs.writeFile(
-    entitlementsPath,
-    `<?xml version="1.0" encoding="UTF-8"?><plist version="1.0"><dict><key>com.apple.security.cs.allow-jit</key><true/></dict></plist>`,
-  )
-  await execFileAsync('codesign', [
-    '--force',
-    '--sign',
-    '-',
-    '--identifier',
-    'com.example.fixture',
-    '--entitlements',
-    entitlementsPath,
-    appPath,
-  ])
+    )
+    await fs.writeFile(
+      entitlementsPath,
+      `<?xml version="1.0" encoding="UTF-8"?><plist version="1.0"><dict><key>com.apple.security.cs.allow-jit</key><true/></dict></plist>`,
+    )
+    await execFileAsync('codesign', [
+      '--force',
+      '--sign',
+      '-',
+      '--identifier',
+      'com.example.fixture',
+      '--entitlements',
+      entitlementsPath,
+      appPath,
+    ])
 
-  try {
-    // Act
-    await realResign(appPath)
+    try {
+      // Act
+      await realResign(appPath)
 
-    // Assert
-    const listed = await execFileAsync(
-      'codesign',
-      ['-d', '--entitlements', ':-', appPath],
-      {
+      // Assert
+      const listed = await execFileAsync(
+        'codesign',
+        ['-d', '--entitlements', ':-', appPath],
+        {
+          encoding: 'utf8',
+          maxBuffer: 1024 * 1024,
+        },
+      )
+      const display = await execFileAsync('codesign', ['-dv', appPath], {
         encoding: 'utf8',
         maxBuffer: 1024 * 1024,
-      },
-    )
-    const display = await execFileAsync('codesign', ['-dv', appPath], {
-      encoding: 'utf8',
-      maxBuffer: 1024 * 1024,
-    })
-    const mainTeamId = teamIdFromCodesignDisplay(
-      `${display.stdout}\n${display.stderr}`,
-    )
-    assert.equal(listed.stdout.includes(DISABLE_LIBRARY_VALIDATION), true)
-    assert.equal(
-      listed.stdout.includes('com.apple.security.cs.allow-jit'),
-      true,
-    )
-    assert.equal(mainTeamId, '')
-    // The crash's Electron Framework team, paired with this ad-hoc main binary.
-    assert.equal(
-      launchAbortsOnElectronFramework(mainTeamId, 'VDXQ22DGB9', listed.stdout),
-      false,
-    )
-  } finally {
-    await fs.rm(root, { recursive: true, force: true })
-  }
-})
+      })
+      const mainTeamId = teamIdFromCodesignDisplay(
+        `${display.stdout}\n${display.stderr}`,
+      )
+      assert.equal(listed.stdout.includes(DISABLE_LIBRARY_VALIDATION), true)
+      assert.equal(
+        listed.stdout.includes('com.apple.security.cs.allow-jit'),
+        true,
+      )
+      assert.equal(mainTeamId, '')
+      // The crash's Electron Framework team, paired with this ad-hoc main binary.
+      assert.equal(
+        launchAbortsOnElectronFramework(
+          mainTeamId,
+          'VDXQ22DGB9',
+          listed.stdout,
+        ),
+        false,
+      )
+    } finally {
+      await fs.rm(root, { recursive: true, force: true })
+    }
+  },
+)
 
 test('restore refuses a backup entry that leaves the app directory', async () => {
   // Arrange
