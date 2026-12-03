@@ -1,11 +1,11 @@
-import assert from "node:assert/strict"
-import fs from "node:fs/promises"
-import os from "node:os"
-import path from "node:path"
-import { test } from "node:test"
+import assert from 'node:assert/strict'
+import { execFile } from 'node:child_process'
+import fs from 'node:fs/promises'
+import os from 'node:os'
+import path from 'node:path'
+import { promisify } from 'node:util'
 
-import { execFile } from "node:child_process"
-import { promisify } from "node:util"
+import { test } from 'vitest'
 
 import {
   DISABLE_LIBRARY_VALIDATION,
@@ -19,14 +19,30 @@ import {
   runPatch,
   teamIdFromCodesignDisplay,
   type Resign,
-} from "./cursor-name.ts"
+} from './cursor-name.js'
 
 const execFileAsync = promisify(execFile)
 
-const STRINGS_RELATIVE = path.join("Contents", "Resources", "en.lproj", "InfoPlist.strings")
-const PRODUCT_RELATIVE = path.join("Contents", "Resources", "app", "product.json")
-const SCRIPT_RELATIVE = path.join("Contents", "Resources", "app", "out", "product-stub.js")
-const BINARY_RELATIVE = path.join("Contents", "Resources", "app", "binary.bin")
+const STRINGS_RELATIVE = path.join(
+  'Contents',
+  'Resources',
+  'en.lproj',
+  'InfoPlist.strings',
+)
+const PRODUCT_RELATIVE = path.join(
+  'Contents',
+  'Resources',
+  'app',
+  'product.json',
+)
+const SCRIPT_RELATIVE = path.join(
+  'Contents',
+  'Resources',
+  'app',
+  'out',
+  'product-stub.js',
+)
+const BINARY_RELATIVE = path.join('Contents', 'Resources', 'app', 'binary.bin')
 
 const ORIGINAL_STRINGS = `"CFBundleDisplayName" = "${DISPLAY_FROM}";\n"CFBundleName" = "${DISPLAY_FROM}";\n`
 const CURSOR_STRINGS = `"CFBundleDisplayName" = "Cursor";\n"CFBundleName" = "Cursor";\n`
@@ -41,15 +57,19 @@ type Fixture = {
 }
 
 async function buildFixture(): Promise<Fixture> {
-  const root = await fs.mkdtemp(path.join(os.tmpdir(), "cursor-ever-"))
-  const appPath = path.join(root, "Example.app")
-  const backupRoot = path.join(root, "backups")
+  const root = await fs.mkdtemp(path.join(os.tmpdir(), 'cursor-ever-'))
+  const appPath = path.join(root, 'Example.app')
+  const backupRoot = path.join(root, 'backups')
   const binary = Buffer.concat([Buffer.from(DISPLAY_FROM), Buffer.from([0])])
 
-  await fs.mkdir(path.dirname(path.join(appPath, STRINGS_RELATIVE)), { recursive: true })
-  await fs.mkdir(path.dirname(path.join(appPath, SCRIPT_RELATIVE)), { recursive: true })
+  await fs.mkdir(path.dirname(path.join(appPath, STRINGS_RELATIVE)), {
+    recursive: true,
+  })
+  await fs.mkdir(path.dirname(path.join(appPath, SCRIPT_RELATIVE)), {
+    recursive: true,
+  })
   await fs.writeFile(
-    path.join(appPath, "Contents", "Info.plist"),
+    path.join(appPath, 'Contents', 'Info.plist'),
     `<?xml version="1.0" encoding="UTF-8"?>
 <plist version="1.0"><dict>
 <key>CFBundleIdentifier</key><string>com.example.fixture</string>
@@ -63,9 +83,9 @@ async function buildFixture(): Promise<Fixture> {
     `${JSON.stringify({
       nameDisplay: DISPLAY_FROM,
       darwinAppBundleName: DISPLAY_FROM,
-      cliCommandName: "grok-build",
-      displayBrand: "grok-build",
-      nameShort: "Cursor",
+      cliCommandName: 'grok-build',
+      displayBrand: 'grok-build',
+      nameShort: 'Cursor',
     })}\n`,
   )
   await fs.writeFile(path.join(appPath, SCRIPT_RELATIVE), ORIGINAL_SCRIPT)
@@ -74,7 +94,7 @@ async function buildFixture(): Promise<Fixture> {
   return { appPath, backupRoot, root, binary }
 }
 
-function recordingResign(): { resign: Resign, calls: string[] } {
+function recordingResign(): { resign: Resign; calls: string[] } {
   const calls: string[] = []
   const resign: Resign = async (appPath: string) => {
     calls.push(appPath)
@@ -82,7 +102,7 @@ function recordingResign(): { resign: Resign, calls: string[] } {
   return { resign, calls }
 }
 
-test("apply replaces the Dock name and the settings product name and leaves the cli id alone", async () => {
+test('apply replaces the Dock name and the settings product name and leaves the cli id alone', async () => {
   // Arrange
   const fixture = await buildFixture()
   const recorded = recordingResign()
@@ -91,7 +111,7 @@ test("apply replaces the Dock name and the settings product name and leaves the 
     // Act
     const report = await runPatch({
       appPath: fixture.appPath,
-      mode: "apply",
+      mode: 'apply',
       yes: false,
       backupRoot: fixture.backupRoot,
       resign: recorded.resign,
@@ -100,21 +120,35 @@ test("apply replaces the Dock name and the settings product name and leaves the 
     // Assert
     assert.equal(report.resigned, true)
     assert.deepEqual(recorded.calls, [fixture.appPath])
-    assert.equal(await fs.readFile(path.join(fixture.appPath, STRINGS_RELATIVE), "utf8"), CURSOR_STRINGS)
-    const product = JSON.parse(await fs.readFile(path.join(fixture.appPath, PRODUCT_RELATIVE), "utf8")) as {
+    assert.equal(
+      await fs.readFile(path.join(fixture.appPath, STRINGS_RELATIVE), 'utf8'),
+      CURSOR_STRINGS,
+    )
+    const product = JSON.parse(
+      await fs.readFile(path.join(fixture.appPath, PRODUCT_RELATIVE), 'utf8'),
+    ) as {
       nameDisplay: string
       darwinAppBundleName: string
       cliCommandName: string
       displayBrand: string
     }
-    assert.equal(product.nameDisplay, "Cursor")
-    assert.equal(product.darwinAppBundleName, "Cursor")
-    assert.equal(product.cliCommandName, "grok-build")
-    assert.equal(product.displayBrand, "grok-build")
-    assert.equal(await fs.readFile(path.join(fixture.appPath, SCRIPT_RELATIVE), "utf8"), CURSOR_SCRIPT)
-    assert.deepEqual(await fs.readFile(path.join(fixture.appPath, BINARY_RELATIVE)), fixture.binary)
+    assert.equal(product.nameDisplay, 'Cursor')
+    assert.equal(product.darwinAppBundleName, 'Cursor')
+    assert.equal(product.cliCommandName, 'grok-build')
+    assert.equal(product.displayBrand, 'grok-build')
     assert.equal(
-      await fs.readFile(path.join(report.backupDir ?? "", STRINGS_RELATIVE), "utf8"),
+      await fs.readFile(path.join(fixture.appPath, SCRIPT_RELATIVE), 'utf8'),
+      CURSOR_SCRIPT,
+    )
+    assert.deepEqual(
+      await fs.readFile(path.join(fixture.appPath, BINARY_RELATIVE)),
+      fixture.binary,
+    )
+    assert.equal(
+      await fs.readFile(
+        path.join(report.backupDir ?? '', STRINGS_RELATIVE),
+        'utf8',
+      ),
       ORIGINAL_STRINGS,
     )
   } finally {
@@ -122,13 +156,13 @@ test("apply replaces the Dock name and the settings product name and leaves the 
   }
 })
 
-test("a second apply changes nothing and does not re-sign", async () => {
+test('a second apply changes nothing and does not re-sign', async () => {
   // Arrange
   const fixture = await buildFixture()
   const recorded = recordingResign()
   await runPatch({
     appPath: fixture.appPath,
-    mode: "apply",
+    mode: 'apply',
     yes: false,
     backupRoot: fixture.backupRoot,
     resign: recorded.resign,
@@ -138,7 +172,7 @@ test("a second apply changes nothing and does not re-sign", async () => {
     // Act
     const report = await runPatch({
       appPath: fixture.appPath,
-      mode: "apply",
+      mode: 'apply',
       yes: false,
       backupRoot: fixture.backupRoot,
       resign: recorded.resign,
@@ -149,13 +183,16 @@ test("a second apply changes nothing and does not re-sign", async () => {
     assert.equal(report.resigned, false)
     assert.equal(report.backupDir, null)
     assert.deepEqual(recorded.calls, [fixture.appPath])
-    assert.equal(await fs.readFile(path.join(fixture.appPath, STRINGS_RELATIVE), "utf8"), CURSOR_STRINGS)
+    assert.equal(
+      await fs.readFile(path.join(fixture.appPath, STRINGS_RELATIVE), 'utf8'),
+      CURSOR_STRINGS,
+    )
   } finally {
     await fs.rm(fixture.root, { recursive: true, force: true })
   }
 })
 
-test("dry-run reports the Grok Build files and leaves them on disk", async () => {
+test('dry-run reports the Grok Build files and leaves them on disk', async () => {
   // Arrange
   const fixture = await buildFixture()
   const recorded = recordingResign()
@@ -164,7 +201,7 @@ test("dry-run reports the Grok Build files and leaves them on disk", async () =>
     // Act
     const report = await runPatch({
       appPath: fixture.appPath,
-      mode: "dry-run",
+      mode: 'dry-run',
       yes: false,
       backupRoot: fixture.backupRoot,
       resign: recorded.resign,
@@ -175,20 +212,26 @@ test("dry-run reports the Grok Build files and leaves them on disk", async () =>
     assert.equal(report.backupDir, null)
     assert.deepEqual(recorded.calls, [])
     assert.equal(report.changes.length, 3)
-    assert.equal(await fs.readFile(path.join(fixture.appPath, STRINGS_RELATIVE), "utf8"), ORIGINAL_STRINGS)
-    assert.equal(await fs.readFile(path.join(fixture.appPath, SCRIPT_RELATIVE), "utf8"), ORIGINAL_SCRIPT)
+    assert.equal(
+      await fs.readFile(path.join(fixture.appPath, STRINGS_RELATIVE), 'utf8'),
+      ORIGINAL_STRINGS,
+    )
+    assert.equal(
+      await fs.readFile(path.join(fixture.appPath, SCRIPT_RELATIVE), 'utf8'),
+      ORIGINAL_SCRIPT,
+    )
   } finally {
     await fs.rm(fixture.root, { recursive: true, force: true })
   }
 })
 
-test("restore puts the Dock name back and re-signs", async () => {
+test('restore puts the Dock name back and re-signs', async () => {
   // Arrange
   const fixture = await buildFixture()
   const recorded = recordingResign()
   await runPatch({
     appPath: fixture.appPath,
-    mode: "apply",
+    mode: 'apply',
     yes: false,
     backupRoot: fixture.backupRoot,
     resign: recorded.resign,
@@ -198,7 +241,7 @@ test("restore puts the Dock name back and re-signs", async () => {
     // Act
     const report = await runPatch({
       appPath: fixture.appPath,
-      mode: "restore",
+      mode: 'restore',
       yes: false,
       backupRoot: fixture.backupRoot,
       resign: recorded.resign,
@@ -207,19 +250,24 @@ test("restore puts the Dock name back and re-signs", async () => {
     // Assert
     assert.equal(report.resigned, true)
     assert.deepEqual(recorded.calls, [fixture.appPath, fixture.appPath])
-    assert.equal(await fs.readFile(path.join(fixture.appPath, STRINGS_RELATIVE), "utf8"), ORIGINAL_STRINGS)
-    const product = JSON.parse(await fs.readFile(path.join(fixture.appPath, PRODUCT_RELATIVE), "utf8")) as {
+    assert.equal(
+      await fs.readFile(path.join(fixture.appPath, STRINGS_RELATIVE), 'utf8'),
+      ORIGINAL_STRINGS,
+    )
+    const product = JSON.parse(
+      await fs.readFile(path.join(fixture.appPath, PRODUCT_RELATIVE), 'utf8'),
+    ) as {
       nameDisplay: string
       cliCommandName: string
     }
-    assert.equal(product.nameDisplay, "Grok Build")
-    assert.equal(product.cliCommandName, "grok-build")
+    assert.equal(product.nameDisplay, 'Grok Build')
+    assert.equal(product.cliCommandName, 'grok-build')
   } finally {
     await fs.rm(fixture.root, { recursive: true, force: true })
   }
 })
 
-test("apply refuses the guarded Cursor.app path without --yes and writes nothing", async () => {
+test('apply refuses the guarded Cursor.app path without --yes and writes nothing', async () => {
   // Arrange
   const fixture = await buildFixture()
   const recorded = recordingResign()
@@ -227,17 +275,18 @@ test("apply refuses the guarded Cursor.app path without --yes and writes nothing
   try {
     // Act
     await assert.rejects(
-      () => runPatch({
-        appPath: fixture.appPath,
-        mode: "apply",
-        yes: false,
-        requireYesFor: fixture.appPath,
-        backupRoot: fixture.backupRoot,
-        resign: recorded.resign,
-      }),
+      async () =>
+        runPatch({
+          appPath: fixture.appPath,
+          mode: 'apply',
+          yes: false,
+          requireYesFor: fixture.appPath,
+          backupRoot: fixture.backupRoot,
+          resign: recorded.resign,
+        }),
       (error: unknown) => {
         assert.equal(
-          error instanceof Error ? error.message : "",
+          error instanceof Error ? error.message : '',
           `Refusing to modify ${fixture.appPath} without --yes`,
         )
         return true
@@ -246,63 +295,76 @@ test("apply refuses the guarded Cursor.app path without --yes and writes nothing
 
     // Assert
     assert.deepEqual(recorded.calls, [])
-    assert.equal(await fs.readFile(path.join(fixture.appPath, STRINGS_RELATIVE), "utf8"), ORIGINAL_STRINGS)
+    assert.equal(
+      await fs.readFile(path.join(fixture.appPath, STRINGS_RELATIVE), 'utf8'),
+      ORIGINAL_STRINGS,
+    )
   } finally {
     await fs.rm(fixture.root, { recursive: true, force: true })
   }
 })
 
-test("a failed re-sign puts the display text back", async () => {
+test('a failed re-sign puts the display text back', async () => {
   // Arrange
   const fixture = await buildFixture()
   const resign: Resign = async () => {
-    throw new Error("codesign failed")
+    throw new Error('codesign failed')
   }
 
   try {
     // Act
     await assert.rejects(
-      () => runPatch({
-        appPath: fixture.appPath,
-        mode: "apply",
-        yes: false,
-        backupRoot: fixture.backupRoot,
-        resign,
-      }),
+      async () =>
+        runPatch({
+          appPath: fixture.appPath,
+          mode: 'apply',
+          yes: false,
+          backupRoot: fixture.backupRoot,
+          resign,
+        }),
       (error: unknown) => {
-        assert.equal(error instanceof Error ? error.message : "", "codesign failed")
+        assert.equal(
+          error instanceof Error ? error.message : '',
+          'codesign failed',
+        )
         return true
       },
     )
 
     // Assert
-    assert.equal(await fs.readFile(path.join(fixture.appPath, STRINGS_RELATIVE), "utf8"), ORIGINAL_STRINGS)
-    assert.equal(await fs.readFile(path.join(fixture.appPath, SCRIPT_RELATIVE), "utf8"), ORIGINAL_SCRIPT)
+    assert.equal(
+      await fs.readFile(path.join(fixture.appPath, STRINGS_RELATIVE), 'utf8'),
+      ORIGINAL_STRINGS,
+    )
+    assert.equal(
+      await fs.readFile(path.join(fixture.appPath, SCRIPT_RELATIVE), 'utf8'),
+      ORIGINAL_SCRIPT,
+    )
   } finally {
     await fs.rm(fixture.root, { recursive: true, force: true })
   }
 })
 
-test("the CLI guards /Applications/Cursor.app unless --yes is present", () => {
+test('the CLI guards /Applications/Cursor.app unless --yes is present', () => {
   // Arrange
-  const argv = ["--app", "/tmp/Example.app"]
+  const argv = ['--app', '/tmp/Example.app']
 
   // Act
   const guarded = optionsFromArgv([])
   const otherApp = optionsFromArgv(argv)
-  const confirmed = optionsFromArgv(["--yes"])
+  const confirmed = optionsFromArgv(['--yes'])
 
   // Assert
   assert.equal(guarded.appPath, LIVE_APP_PATH)
-  assert.equal(guarded.requireYesFor, "/Applications/Cursor.app")
+  assert.equal(guarded.requireYesFor, '/Applications/Cursor.app')
   assert.equal(guarded.yes, false)
-  assert.equal(guarded.mode, "apply")
-  assert.equal(otherApp.appPath, "/tmp/Example.app")
-  assert.equal(otherApp.requireYesFor, "/Applications/Cursor.app")
+  assert.equal(guarded.mode, 'apply')
+  assert.equal(otherApp.appPath, '/tmp/Example.app')
+  assert.equal(otherApp.requireYesFor, '/Applications/Cursor.app')
   assert.equal(confirmed.yes, true)
 })
 
-test("re-sign keeps allow-jit and adds the entitlement that lets Electron Framework load", () => {
+test('re-sign keeps allow-jit and adds the entitlement that lets Electron Framework load', () => {
   // Arrange
   const original = `<?xml version="1.0" encoding="UTF-8"?><plist version="1.0"><dict><key>com.apple.security.cs.allow-jit</key><true/></dict></plist>`
 
@@ -312,11 +374,11 @@ test("re-sign keeps allow-jit and adds the entitlement that lets Electron Framew
 
   // Assert
   assert.equal(signed.includes(DISABLE_LIBRARY_VALIDATION), true)
-  assert.equal(signed.includes("com.apple.security.cs.allow-jit"), true)
+  assert.equal(signed.includes('com.apple.security.cs.allow-jit'), true)
   assert.equal(signedAgain, signed)
 })
 
-test("a false library-validation entitlement is turned on before the ad-hoc sign", () => {
+test('a false library-validation entitlement is turned on before the ad-hoc sign', () => {
   // Arrange
   const original = `<?xml version="1.0" encoding="UTF-8"?><plist version="1.0"><dict><key>com.apple.security.cs.allow-jit</key><true/><key>com.apple.security.cs.disable-library-validation</key><false/></dict></plist>`
 
@@ -330,68 +392,78 @@ test("a false library-validation entitlement is turned on before the ad-hoc sign
   )
 })
 
-test("the recorded Team ID mismatch aborts launch until library validation is disabled", () => {
+test('the recorded Team ID mismatch aborts launch until library validation is disabled', () => {
   // Arrange
   const allowJitOnly = `<?xml version="1.0" encoding="UTF-8"?><plist version="1.0"><dict><key>com.apple.security.cs.allow-jit</key><true/></dict></plist>`
-  const mainTeamId = teamIdFromCodesignDisplay("TeamIdentifier=not set\n")
-  const frameworkTeamId = teamIdFromCodesignDisplay("TeamIdentifier=VDXQ22DGB9\n")
+  const mainTeamId = teamIdFromCodesignDisplay('TeamIdentifier=not set\n')
+  const frameworkTeamId = teamIdFromCodesignDisplay(
+    'TeamIdentifier=VDXQ22DGB9\n',
+  )
 
   // Act
-  const aborts = launchAbortsOnElectronFramework(mainTeamId, frameworkTeamId, allowJitOnly)
+  const aborts = launchAbortsOnElectronFramework(
+    mainTeamId,
+    frameworkTeamId,
+    allowJitOnly,
+  )
   const loads = launchAbortsOnElectronFramework(
     mainTeamId,
     frameworkTeamId,
     entitlementsAllowingMismatchedTeams(allowJitOnly),
   )
-  const originalApp = launchAbortsOnElectronFramework("VDXQ22DGB9", "VDXQ22DGB9", allowJitOnly)
+  const originalApp = launchAbortsOnElectronFramework(
+    'VDXQ22DGB9',
+    'VDXQ22DGB9',
+    allowJitOnly,
+  )
 
   // Assert
-  assert.equal(mainTeamId, "")
-  assert.equal(frameworkTeamId, "VDXQ22DGB9")
+  assert.equal(mainTeamId, '')
+  assert.equal(frameworkTeamId, 'VDXQ22DGB9')
   assert.equal(aborts, true)
   assert.equal(loads, false)
   assert.equal(originalApp, false)
 })
 
-test("the ad-hoc sign does not re-sign Electron Framework with --deep", () => {
+test('the ad-hoc sign does not re-sign Electron Framework with --deep', () => {
   // Arrange
-  const appPath = "/tmp/Example.app"
-  const entitlementsPath = "/tmp/entitlements.plist"
+  const appPath = '/tmp/Example.app'
+  const entitlementsPath = '/tmp/entitlements.plist'
 
   // Act
   const args = adHocSignArguments(appPath, entitlementsPath)
 
   // Assert
-  assert.equal(args.includes("--deep"), false)
-  assert.equal(args.includes("--options"), true)
-  assert.equal(args.includes("runtime"), true)
-  assert.equal(args.includes("--entitlements"), true)
+  assert.equal(args.includes('--deep'), false)
+  assert.equal(args.includes('--options'), true)
+  assert.equal(args.includes('runtime'), true)
+  assert.equal(args.includes('--entitlements'), true)
   assert.equal(args.includes(entitlementsPath), true)
   assert.equal(args[args.length - 1], appPath)
 })
 
-test("re-sign adds the Electron Framework entitlement when the app has none", () => {
+test('re-sign adds the Electron Framework entitlement when the app has none', () => {
   // Arrange
-  const original = ""
+  const original = ''
 
   // Act
   const signed = entitlementsAllowingMismatchedTeams(original)
 
   // Assert
   assert.equal(signed.includes(DISABLE_LIBRARY_VALIDATION), true)
-  assert.equal(signed.includes("<plist"), true)
+  assert.equal(signed.includes('<plist'), true)
 })
 
-test("ad-hoc re-sign embeds the entitlement that lets a Developer ID Electron Framework load", async () => {
+test('ad-hoc re-sign embeds the entitlement that lets a Developer ID Electron Framework load', async () => {
   // Arrange
-  const root = await fs.mkdtemp(path.join(os.tmpdir(), "cursor-ever-resign-"))
-  const appPath = path.join(root, "Example.app")
-  const executablePath = path.join(appPath, "Contents", "MacOS", "Example")
-  const entitlementsPath = path.join(root, "entitlements.plist")
+  const root = await fs.mkdtemp(path.join(os.tmpdir(), 'cursor-ever-resign-'))
+  const appPath = path.join(root, 'Example.app')
+  const executablePath = path.join(appPath, 'Contents', 'MacOS', 'Example')
+  const entitlementsPath = path.join(root, 'entitlements.plist')
   await fs.mkdir(path.dirname(executablePath), { recursive: true })
-  await fs.copyFile("/bin/ls", executablePath)
+  await fs.copyFile('/bin/ls', executablePath)
   await fs.writeFile(
-    path.join(appPath, "Contents", "Info.plist"),
+    path.join(appPath, 'Contents', 'Info.plist'),
     `<?xml version="1.0" encoding="UTF-8"?>
 <plist version="1.0"><dict>
 <key>CFBundleExecutable</key><string>Example</string>
@@ -405,13 +477,13 @@ test("ad-hoc re-sign embeds the entitlement that lets a Developer ID Electron Fr
     entitlementsPath,
     `<?xml version="1.0" encoding="UTF-8"?><plist version="1.0"><dict><key>com.apple.security.cs.allow-jit</key><true/></dict></plist>`,
   )
-  await execFileAsync("codesign", [
-    "--force",
-    "--sign",
-    "-",
-    "--identifier",
-    "com.example.fixture",
-    "--entitlements",
+  await execFileAsync('codesign', [
+    '--force',
+    '--sign',
+    '-',
+    '--identifier',
+    'com.example.fixture',
+    '--entitlements',
     entitlementsPath,
     appPath,
   ])
@@ -421,21 +493,30 @@ test("ad-hoc re-sign embeds the entitlement that lets a Developer ID Electron Fr
     await realResign(appPath)
 
     // Assert
-    const listed = await execFileAsync("codesign", ["-d", "--entitlements", ":-", appPath], {
-      encoding: "utf8",
+    const listed = await execFileAsync(
+      'codesign',
+      ['-d', '--entitlements', ':-', appPath],
+      {
+        encoding: 'utf8',
+        maxBuffer: 1024 * 1024,
+      },
+    )
+    const display = await execFileAsync('codesign', ['-dv', appPath], {
+      encoding: 'utf8',
       maxBuffer: 1024 * 1024,
     })
-    const display = await execFileAsync("codesign", ["-dv", appPath], {
-      encoding: "utf8",
-      maxBuffer: 1024 * 1024,
-    })
-    const mainTeamId = teamIdFromCodesignDisplay(`${display.stdout}\n${display.stderr}`)
+    const mainTeamId = teamIdFromCodesignDisplay(
+      `${display.stdout}\n${display.stderr}`,
+    )
     assert.equal(listed.stdout.includes(DISABLE_LIBRARY_VALIDATION), true)
-    assert.equal(listed.stdout.includes("com.apple.security.cs.allow-jit"), true)
-    assert.equal(mainTeamId, "")
+    assert.equal(
+      listed.stdout.includes('com.apple.security.cs.allow-jit'),
+      true,
+    )
+    assert.equal(mainTeamId, '')
     // The crash's Electron Framework team, paired with this ad-hoc main binary.
     assert.equal(
-      launchAbortsOnElectronFramework(mainTeamId, "VDXQ22DGB9", listed.stdout),
+      launchAbortsOnElectronFramework(mainTeamId, 'VDXQ22DGB9', listed.stdout),
       false,
     )
   } finally {

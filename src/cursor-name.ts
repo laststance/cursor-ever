@@ -1,43 +1,43 @@
 #!/usr/bin/env node
 
-import { execFile } from "node:child_process"
-import fs from "node:fs/promises"
-import os from "node:os"
-import path from "node:path"
-import { promisify } from "node:util"
-import { fileURLToPath } from "node:url"
+import { execFile } from 'node:child_process'
+import fs from 'node:fs/promises'
+import os from 'node:os'
+import path from 'node:path'
+import { fileURLToPath } from 'node:url'
+import { promisify } from 'node:util'
 
 const execFileAsync = promisify(execFile)
 
 /** Visible product string the Grok Build rename wrote into the macOS app. */
-export const DISPLAY_FROM = "Grok Build"
+export const DISPLAY_FROM = 'Grok Build'
 
 /** Name Cursor Ever writes back over {@link DISPLAY_FROM}. */
-export const DISPLAY_TO = "Cursor"
+export const DISPLAY_TO = 'Cursor'
 
 /** Installed app this CLI refuses to edit unless the user passes `--yes`. */
-export const LIVE_APP_PATH = "/Applications/Cursor.app"
+export const LIVE_APP_PATH = '/Applications/Cursor.app'
 
 /** Bundle id kept on the ad-hoc signature so macOS still recognizes the app. */
-export const BUNDLE_ID = "com.todesktop.230313mzl4w4u92"
+export const BUNDLE_ID = 'com.todesktop.230313mzl4w4u92'
 
 const TEXT_EXTENSIONS = new Set([
-  ".strings",
-  ".json",
-  ".js",
-  ".cjs",
-  ".mjs",
-  ".html",
-  ".plist",
+  '.strings',
+  '.json',
+  '.js',
+  '.cjs',
+  '.mjs',
+  '.html',
+  '.plist',
 ])
 
-const BACKUP_MARKER = "cursor-name-backup.json"
+const BACKUP_MARKER = 'cursor-name-backup.json'
 
 /**
  * What the command is doing on this run.
  * `dry-run` only reports. `apply` edits. `restore` copies the newest backup back.
  */
-export type PatchMode = "dry-run" | "apply" | "restore"
+export type PatchMode = 'dry-run' | 'apply' | 'restore'
 
 /** One file the scan would change, or did change. `path` is absolute. */
 export type FileChange = {
@@ -95,7 +95,13 @@ type BackupMarker = {
  * @returns Absolute backup root for the current user.
  */
 export function defaultBackupRoot(): string {
-  return path.join(os.homedir(), "Library", "Application Support", "cursor-name", "backups")
+  return path.join(
+    os.homedir(),
+    'Library',
+    'Application Support',
+    'cursor-name',
+    'backups',
+  )
 }
 
 /**
@@ -113,7 +119,7 @@ export function defaultBackupRoot(): string {
  */
 export function optionsFromArgv(argv: string[]): RunOptions {
   let appPath = LIVE_APP_PATH
-  let mode: PatchMode = "apply"
+  let mode: PatchMode = 'apply'
   let yes = false
   let sawDryRun = false
   let sawRestore = false
@@ -122,27 +128,27 @@ export function optionsFromArgv(argv: string[]): RunOptions {
     const argument = argv[index]
 
     // Mode flags are exclusive. A later check rejects both.
-    if (argument === "--dry-run") {
+    if (argument === '--dry-run') {
       sawDryRun = true
-      mode = "dry-run"
+      mode = 'dry-run'
       continue
     }
-    if (argument === "--restore") {
+    if (argument === '--restore') {
       sawRestore = true
-      mode = "restore"
+      mode = 'restore'
       continue
     }
-    if (argument === "--yes") {
+    if (argument === '--yes') {
       yes = true
       continue
     }
-    if (argument === "--help" || argument === "-h") {
-      throw new Error("HELP")
+    if (argument === '--help' || argument === '-h') {
+      throw new Error('HELP')
     }
-    if (argument === "--app") {
+    if (argument === '--app') {
       const next = argv[index + 1]
-      if (next === undefined || next.startsWith("--")) {
-        throw new Error("--app needs a path")
+      if (next === undefined || next.startsWith('--')) {
+        throw new Error('--app needs a path')
       }
       appPath = next
       index += 1
@@ -153,7 +159,7 @@ export function optionsFromArgv(argv: string[]): RunOptions {
   }
 
   if (sawDryRun && sawRestore) {
-    throw new Error("Use either --dry-run or --restore")
+    throw new Error('Use either --dry-run or --restore')
   }
 
   return {
@@ -184,7 +190,7 @@ export async function runPatch(options: RunOptions): Promise<PatchReport> {
   const resign = options.resign ?? realResign
   const backupRoot = options.backupRoot ?? defaultBackupRoot()
 
-  if (options.mode === "restore") {
+  if (options.mode === 'restore') {
     return restoreApp(appPath, options, backupRoot, resign)
   }
 
@@ -195,7 +201,7 @@ export async function runPatch(options: RunOptions): Promise<PatchReport> {
   }))
 
   // A dry run and a bundle that already says Cursor both leave the signature alone.
-  if (options.mode === "dry-run" || planned.length === 0) {
+  if (options.mode === 'dry-run' || planned.length === 0) {
     return {
       appPath,
       mode: options.mode,
@@ -218,7 +224,7 @@ export async function runPatch(options: RunOptions): Promise<PatchReport> {
 
   return {
     appPath,
-    mode: "apply",
+    mode: 'apply',
     backupDir,
     changes,
     resigned: true,
@@ -226,7 +232,8 @@ export async function runPatch(options: RunOptions): Promise<PatchReport> {
 }
 
 /** Hardened Runtime entitlement that allows a binary to load code signed by another team. */
-export const DISABLE_LIBRARY_VALIDATION = "com.apple.security.cs.disable-library-validation"
+export const DISABLE_LIBRARY_VALIDATION =
+  'com.apple.security.cs.disable-library-validation'
 
 /**
  * Puts {@link DISABLE_LIBRARY_VALIDATION} on the entitlements the app already has.
@@ -244,7 +251,9 @@ export const DISABLE_LIBRARY_VALIDATION = "com.apple.security.cs.disable-library
  * )
  * ```
  */
-export function entitlementsAllowingMismatchedTeams(entitlementsXml: string): string {
+export function entitlementsAllowingMismatchedTeams(
+  entitlementsXml: string,
+): string {
   const entry = `<key>${DISABLE_LIBRARY_VALIDATION}</key><true/>`
   // A present key whose value is false still aborts at launch. Flip that value.
   if (entitlementIsTrue(entitlementsXml, DISABLE_LIBRARY_VALIDATION)) {
@@ -254,14 +263,17 @@ export function entitlementsAllowingMismatchedTeams(entitlementsXml: string): st
     `(<key>\\s*${escapeRegExp(DISABLE_LIBRARY_VALIDATION)}\\s*</key>\\s*)<false\\s*(?:/>|>\\s*</false>)`,
   )
   if (falseValue.test(entitlementsXml)) {
-    return entitlementsXml.replace(falseValue, "$1<true/>")
+    return entitlementsXml.replace(falseValue, '$1<true/>')
   }
 
-  const dictEnd = entitlementsXml.lastIndexOf("</dict>")
-  const hasPlist = entitlementsXml.includes("<?xml") || entitlementsXml.includes("<plist")
+  const dictEnd = entitlementsXml.lastIndexOf('</dict>')
+  const hasPlist =
+    entitlementsXml.includes('<?xml') || entitlementsXml.includes('<plist')
   // codesign prints a full plist when the app already has entitlements. Insert before the root </dict>.
   if (dictEnd !== -1 && hasPlist) {
-    return entitlementsXml.slice(0, dictEnd) + entry + entitlementsXml.slice(dictEnd)
+    return (
+      entitlementsXml.slice(0, dictEnd) + entry + entitlementsXml.slice(dictEnd)
+    )
   }
 
   return [
@@ -269,7 +281,7 @@ export function entitlementsAllowingMismatchedTeams(entitlementsXml: string): st
     `<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">`,
     `<plist version="1.0"><dict>${entry}</dict></plist>`,
     ``,
-  ].join("\n")
+  ].join('\n')
 }
 
 /**
@@ -280,16 +292,19 @@ export function entitlementsAllowingMismatchedTeams(entitlementsXml: string): st
  * @param entitlementsPath - Plist that already includes {@link DISABLE_LIBRARY_VALIDATION}.
  * @returns The `codesign` argument list, excluding the `codesign` binary itself.
  */
-export function adHocSignArguments(appPath: string, entitlementsPath: string): string[] {
+export function adHocSignArguments(
+  appPath: string,
+  entitlementsPath: string,
+): string[] {
   return [
-    "--force",
-    "--sign",
-    "-",
-    "--options",
-    "runtime",
-    "--identifier",
+    '--force',
+    '--sign',
+    '-',
+    '--options',
+    'runtime',
+    '--identifier',
     BUNDLE_ID,
-    "--entitlements",
+    '--entitlements',
     entitlementsPath,
     appPath,
   ]
@@ -310,12 +325,12 @@ export function adHocSignArguments(appPath: string, entitlementsPath: string): s
 export function teamIdFromCodesignDisplay(display: string): string {
   const match = display.match(/^TeamIdentifier=(.*)$/m)
   if (match === null) {
-    return ""
+    return ''
   }
   const value = match[1].trim()
   // Ad-hoc signatures print this exact phrase. It is not a team.
-  if (value === "not set") {
-    return ""
+  if (value === 'not set') {
+    return ''
   }
   return value
 }
@@ -363,7 +378,7 @@ export function entitlementIsTrue(xml: string, key: string): boolean {
 
 /** Escapes a literal entitlement key for the plist matchers above. */
 function escapeRegExp(value: string): string {
-  return value.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")
+  return value.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')
 }
 
 /**
@@ -379,22 +394,34 @@ function escapeRegExp(value: string): string {
  * ```
  */
 export async function realResign(appPath: string): Promise<void> {
-  const listed = await execFileAsync("codesign", ["-d", "--entitlements", ":-", appPath], {
-    encoding: "utf8",
-    maxBuffer: 10 * 1024 * 1024,
-  })
+  const listed = await execFileAsync(
+    'codesign',
+    ['-d', '--entitlements', ':-', appPath],
+    {
+      encoding: 'utf8',
+      maxBuffer: 10 * 1024 * 1024,
+    },
+  )
   // Ad-hoc main binary has no Team ID. Electron Framework keeps team VDXQ22DGB9.
-  const entitlements = entitlementsAllowingMismatchedTeams(entitlementsXmlFromCodesign(listed))
-  const temporaryDirectory = await fs.mkdtemp(path.join(os.tmpdir(), "cursor-ever-entitlements-"))
+  const entitlements = entitlementsAllowingMismatchedTeams(
+    entitlementsXmlFromCodesign(listed),
+  )
+  const temporaryDirectory = await fs.mkdtemp(
+    path.join(os.tmpdir(), 'cursor-ever-entitlements-'),
+  )
 
   try {
-    const entitlementsPath = path.join(temporaryDirectory, "entitlements.plist")
+    const entitlementsPath = path.join(temporaryDirectory, 'entitlements.plist')
     await fs.writeFile(entitlementsPath, entitlements)
-    await execFileAsync("codesign", adHocSignArguments(appPath, entitlementsPath), {
-      maxBuffer: 10 * 1024 * 1024,
-    })
+    await execFileAsync(
+      'codesign',
+      adHocSignArguments(appPath, entitlementsPath),
+      {
+        maxBuffer: 10 * 1024 * 1024,
+      },
+    )
     // The seal can be valid while dyld still aborts on the Team ID mismatch.
-    await execFileAsync("codesign", ["--verify", "--strict", appPath], {
+    await execFileAsync('codesign', ['--verify', '--strict', appPath], {
       maxBuffer: 10 * 1024 * 1024,
     })
     await assertElectronFrameworkWillLoad(appPath)
@@ -410,17 +437,24 @@ export async function realResign(appPath: string): Promise<void> {
  * @param result - stdout and stderr from codesign.
  * @returns The plist text, or stdout when neither stream has one.
  */
-export function entitlementsXmlFromCodesign(result: { stdout: string, stderr: string }): string {
-  if (result.stdout.includes("<plist") || result.stdout.includes("<?xml")) {
+export function entitlementsXmlFromCodesign(result: {
+  stdout: string
+  stderr: string
+}): string {
+  if (result.stdout.includes('<plist') || result.stdout.includes('<?xml')) {
     return result.stdout
   }
-  if (result.stderr.includes("<plist") || result.stderr.includes("<?xml")) {
+  if (result.stderr.includes('<plist') || result.stderr.includes('<?xml')) {
     return result.stderr
   }
   return result.stdout
 }
 
-const ELECTRON_FRAMEWORK = path.join("Contents", "Frameworks", "Electron Framework.framework")
+const ELECTRON_FRAMEWORK = path.join(
+  'Contents',
+  'Frameworks',
+  'Electron Framework.framework',
+)
 
 /**
  * Throws when the signed bundle would still SIGABRT loading Electron Framework.
@@ -430,26 +464,37 @@ const ELECTRON_FRAMEWORK = path.join("Contents", "Frameworks", "Electron Framewo
  * @throws When the main team and Electron Framework's team differ and library validation is still on.
  */
 async function assertElectronFrameworkWillLoad(appPath: string): Promise<void> {
-  const listed = await execFileAsync("codesign", ["-d", "--entitlements", ":-", appPath], {
-    encoding: "utf8",
-    maxBuffer: 10 * 1024 * 1024,
-  })
+  const listed = await execFileAsync(
+    'codesign',
+    ['-d', '--entitlements', ':-', appPath],
+    {
+      encoding: 'utf8',
+      maxBuffer: 10 * 1024 * 1024,
+    },
+  )
   const frameworkPath = path.join(appPath, ELECTRON_FRAMEWORK)
   let frameworkTeamId: string | null = null
   try {
     await fs.stat(frameworkPath)
     frameworkTeamId = await readTeamId(frameworkPath)
   } catch (error) {
-    const code = error instanceof Error && "code" in error ? error.code : undefined
+    const code =
+      error instanceof Error && 'code' in error ? error.code : undefined
     // A fixture without the framework cannot hit the Cursor launch crash.
-    if (code !== "ENOENT") {
+    if (code !== 'ENOENT') {
       throw error
     }
   }
 
   const mainTeamId = await readTeamId(appPath)
   const entitlementsXml = entitlementsXmlFromCodesign(listed)
-  if (!launchAbortsOnElectronFramework(mainTeamId, frameworkTeamId, entitlementsXml)) {
+  if (
+    !launchAbortsOnElectronFramework(
+      mainTeamId,
+      frameworkTeamId,
+      entitlementsXml,
+    )
+  ) {
     return
   }
 
@@ -466,8 +511,8 @@ async function assertElectronFrameworkWillLoad(appPath: string): Promise<void> {
  * @returns Team ID, or an empty string for an ad-hoc signature.
  */
 async function readTeamId(target: string): Promise<string> {
-  const display = await execFileAsync("codesign", ["-dv", target], {
-    encoding: "utf8",
+  const display = await execFileAsync('codesign', ['-dv', target], {
+    encoding: 'utf8',
     maxBuffer: 1024 * 1024,
   })
   return teamIdFromCodesignDisplay(`${display.stdout}\n${display.stderr}`)
@@ -485,7 +530,7 @@ export async function main(argv: string[]): Promise<void> {
     options = optionsFromArgv(argv)
   } catch (error) {
     const message = error instanceof Error ? error.message : String(error)
-    if (message === "HELP") {
+    if (message === 'HELP') {
       console.log(usageText())
       return
     }
@@ -495,7 +540,7 @@ export async function main(argv: string[]): Promise<void> {
     return
   }
 
-  if (options.mode !== "dry-run") {
+  if (options.mode !== 'dry-run') {
     console.log(signatureWarning())
   }
 
@@ -503,8 +548,9 @@ export async function main(argv: string[]): Promise<void> {
   console.log(formatReport(report))
 }
 
-const isMain = process.argv[1] !== undefined
-  && path.resolve(process.argv[1]) === path.resolve(fileURLToPath(import.meta.url))
+const isMain =
+  process.argv[1] !== undefined &&
+  path.resolve(process.argv[1]) === path.resolve(fileURLToPath(import.meta.url))
 
 if (isMain) {
   main(process.argv.slice(2)).catch((error: unknown) => {
@@ -546,7 +592,7 @@ async function restoreApp(
   if (planned.length === 0) {
     return {
       appPath,
-      mode: "restore",
+      mode: 'restore',
       backupDir: found.directory,
       changes: [],
       resigned: false,
@@ -565,9 +611,12 @@ async function restoreApp(
 
   return {
     appPath,
-    mode: "restore",
+    mode: 'restore',
     backupDir: found.directory,
-    changes: planned.map((change) => ({ path: change.path, replacements: change.replacements })),
+    changes: planned.map((change) => ({
+      path: change.path,
+      replacements: change.replacements,
+    })),
     resigned: true,
   }
 }
@@ -588,7 +637,7 @@ async function collectChanges(appPath: string): Promise<PlannedChange[]> {
       continue
     }
 
-    const text = previous.toString("utf8")
+    const text = previous.toString('utf8')
     const replacements = text.split(DISPLAY_FROM).length - 1
     if (replacements === 0) {
       continue
@@ -653,7 +702,10 @@ async function writeBackup(
   }
 
   // The marker is last. A crash before this line leaves a directory restore will ignore.
-  await writeAtomic(path.join(backupDir, BACKUP_MARKER), Buffer.from(`${JSON.stringify(marker)}\n`))
+  await writeAtomic(
+    path.join(backupDir, BACKUP_MARKER),
+    Buffer.from(`${JSON.stringify(marker)}\n`),
+  )
   return backupDir
 }
 
@@ -672,7 +724,7 @@ async function writePrevious(planned: PlannedChange[]): Promise<void> {
 async function writeAtomic(target: string, data: Buffer): Promise<void> {
   await fs.mkdir(path.dirname(target), { recursive: true })
   const temporary = `${target}.${process.pid}.cursor-ever.tmp`
-  const handle = await fs.open(temporary, "w")
+  const handle = await fs.open(temporary, 'w')
 
   try {
     await handle.write(data)
@@ -690,30 +742,32 @@ async function writeAtomic(target: string, data: Buffer): Promise<void> {
 async function newestBackup(
   backupRoot: string,
   appPath: string,
-): Promise<{ directory: string, marker: BackupMarker } | null> {
+): Promise<{ directory: string; marker: BackupMarker } | null> {
   let names: string[]
   try {
     names = await fs.readdir(backupRoot)
   } catch (error) {
-    const code = error instanceof Error && "code" in error ? error.code : undefined
-    if (code === "ENOENT") {
+    const code =
+      error instanceof Error && 'code' in error ? error.code : undefined
+    if (code === 'ENOENT') {
       return null
     }
     throw error
   }
 
-  const matches: { directory: string, marker: BackupMarker }[] = []
+  const matches: { directory: string; marker: BackupMarker }[] = []
   for (const name of names) {
     const directory = path.join(backupRoot, name)
     const markerPath = path.join(directory, BACKUP_MARKER)
 
     let raw: string
     try {
-      raw = await fs.readFile(markerPath, "utf8")
+      raw = await fs.readFile(markerPath, 'utf8')
     } catch (error) {
-      const code = error instanceof Error && "code" in error ? error.code : undefined
+      const code =
+        error instanceof Error && 'code' in error ? error.code : undefined
       // A directory without a marker is an unfinished backup.
-      if (code === "ENOENT") {
+      if (code === 'ENOENT') {
         continue
       }
       throw error
@@ -731,18 +785,19 @@ async function newestBackup(
 }
 
 function backupTimestamp(): string {
-  return new Date().toISOString().replaceAll(":", "-")
+  return new Date().toISOString().replaceAll(':', '-')
 }
 
 async function assertBundle(appPath: string): Promise<void> {
   try {
-    const info = await fs.stat(path.join(appPath, "Contents", "Info.plist"))
+    const info = await fs.stat(path.join(appPath, 'Contents', 'Info.plist'))
     if (!info.isFile()) {
       throw new Error(`Not an app bundle: ${appPath}`)
     }
   } catch (error) {
-    const code = error instanceof Error && "code" in error ? error.code : undefined
-    if (code === "ENOENT") {
+    const code =
+      error instanceof Error && 'code' in error ? error.code : undefined
+    if (code === 'ENOENT') {
       throw new Error(`Not an app bundle: ${appPath}`)
     }
     throw error
@@ -764,24 +819,27 @@ function assertYes(appPath: string, options: RunOptions): void {
 
 function signatureWarning(): string {
   return [
-    "This replaces the Developer ID signature with an ad-hoc signature.",
-    "macOS will forget Accessibility and other permissions for this app.",
-    "The original signature comes back only if you reinstall Cursor.",
-  ].join("\n")
+    'This replaces the Developer ID signature with an ad-hoc signature.',
+    'macOS will forget Accessibility and other permissions for this app.',
+    'The original signature comes back only if you reinstall Cursor.',
+  ].join('\n')
 }
 
 function usageText(): string {
   return [
-    "Usage: node src/cursor-name.ts [--app <path>] [--dry-run | --restore] [--yes]",
-    "",
-    "Replaces the display text Grok Build with Cursor inside a macOS app bundle.",
-    "The default app is /Applications/Cursor.app and that path requires --yes.",
-    "Quit Cursor before an apply. Then grant permissions again on the next launch.",
-  ].join("\n")
+    'Usage: node src/cursor-name.ts [--app <path>] [--dry-run | --restore] [--yes]',
+    '',
+    'Replaces the display text Grok Build with Cursor inside a macOS app bundle.',
+    'The default app is /Applications/Cursor.app and that path requires --yes.',
+    'Quit Cursor before an apply. Then grant permissions again on the next launch.',
+  ].join('\n')
 }
 
 function formatReport(report: PatchReport): string {
-  const replacements = report.changes.reduce((sum, change) => sum + change.replacements, 0)
+  const replacements = report.changes.reduce(
+    (sum, change) => sum + change.replacements,
+    0,
+  )
   const lines = [
     `${report.mode}: ${report.changes.length} files, ${replacements} replacements, resigned ${report.resigned}`,
   ]
@@ -792,5 +850,5 @@ function formatReport(report: PatchReport): string {
   if (report.backupDir !== null) {
     lines.push(`backup\t${report.backupDir}`)
   }
-  return lines.join("\n")
+  return lines.join('\n')
 }
