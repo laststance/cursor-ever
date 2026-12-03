@@ -502,6 +502,29 @@ const ELECTRON_FRAMEWORK = path.join(
  * @param appPath - Bundle that was just ad-hoc signed.
  * @throws When the main team and Electron Framework's team differ and library validation is still on.
  */
+/**
+ * Team ID of Electron Framework, or null when the bundle does not contain it.
+ * {@link assertElectronFrameworkWillLoad} uses null to skip the mismatch check.
+ *
+ * @param appPath - Absolute `.app` path.
+ * @returns The framework team, or null when the framework file is absent.
+ */
+async function readElectronFrameworkTeam(
+  appPath: string,
+): Promise<string | null> {
+  const frameworkPath = path.join(appPath, ELECTRON_FRAMEWORK)
+  try {
+    await fs.stat(frameworkPath)
+  } catch (error) {
+    // A fixture without the framework cannot hit the Cursor launch crash.
+    if (nodeErrorCode(error) === 'ENOENT') {
+      return null
+    }
+    throw error
+  }
+  return readTeamId(frameworkPath)
+}
+
 async function assertElectronFrameworkWillLoad(appPath: string): Promise<void> {
   const listed = await execFileAsync(
     'codesign',
@@ -511,20 +534,7 @@ async function assertElectronFrameworkWillLoad(appPath: string): Promise<void> {
       maxBuffer: 10 * 1024 * 1024,
     },
   )
-  const frameworkPath = path.join(appPath, ELECTRON_FRAMEWORK)
-  let frameworkTeamId: string | null = null
-  try {
-    await fs.stat(frameworkPath)
-    frameworkTeamId = await readTeamId(frameworkPath)
-  } catch (error) {
-    const code =
-      error instanceof Error && 'code' in error ? error.code : undefined
-    // A fixture without the framework cannot hit the Cursor launch crash.
-    if (code !== 'ENOENT') {
-      throw error
-    }
-  }
-
+  const frameworkTeamId = await readElectronFrameworkTeam(appPath)
   const mainTeamId = await readTeamId(appPath)
   const entitlementsXml = entitlementsXmlFromCodesign(listed)
   if (

@@ -13,6 +13,7 @@ import {
   LIVE_APP_PATH,
   adHocSignArguments,
   entitlementsAllowingMismatchedTeams,
+  entitlementsXmlFromCodesign,
   launchAbortsOnElectronFramework,
   main,
   optionsFromArgv,
@@ -441,6 +442,47 @@ test('the ad-hoc sign does not re-sign Electron Framework with --deep', () => {
   assert.equal(args.includes('--entitlements'), true)
   assert.equal(args.includes(entitlementsPath), true)
   assert.equal(args[args.length - 1], appPath)
+})
+
+test('codesign entitlements are taken from stdout when it contains a plist', () => {
+  // Arrange
+  const plist =
+    '<?xml version="1.0" encoding="UTF-8"?><plist version="1.0"><dict></dict></plist>'
+
+  // Act
+  const xml = entitlementsXmlFromCodesign({
+    stdout: plist,
+    stderr: 'Executable=/tmp/Example.app',
+  })
+
+  // Assert
+  assert.equal(xml, plist)
+})
+
+test('codesign entitlements are taken from stderr when stdout has no plist', () => {
+  // Arrange
+  const plist =
+    '<?xml version="1.0"?><plist version="1.0"><dict></dict></plist>'
+
+  // Act
+  const xml = entitlementsXmlFromCodesign({ stdout: '', stderr: plist })
+
+  // Assert
+  assert.equal(xml, plist)
+})
+
+test('codesign entitlements stay on stdout when neither stream has a plist', () => {
+  // Arrange
+  const stdout = 'no plist here'
+
+  // Act
+  const xml = entitlementsXmlFromCodesign({
+    stdout,
+    stderr: 'Executable=/tmp/Example.app',
+  })
+
+  // Assert
+  assert.equal(xml, 'no plist here')
 })
 
 test('re-sign adds the Electron Framework entitlement when the app has none', () => {
