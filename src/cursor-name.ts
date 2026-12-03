@@ -917,25 +917,16 @@ async function designatedRequirementPinsOfficialUpdate(
       `${listed.stdout}\n${listed.stderr}`,
     )
   } catch (error) {
-    // Linux and Windows have no codesign. An unsigned fixture is not the ShipIt pin.
-    if (
-      nodeErrorCode(error) === 'ENOENT' ||
-      commandText(error).includes('not signed')
-    ) {
+    // Linux and Windows have no codesign. An unsigned macOS fixture says "not signed".
+    const detail =
+      error instanceof Error
+        ? `${error.message}\n${'stderr' in error ? String(error.stderr ?? '') : ''}`
+        : ''
+    if (nodeErrorCode(error) === 'ENOENT' || detail.includes('not signed')) {
       return false
     }
     throw error
   }
-}
-
-/** stdout and stderr from a failed `codesign` call. `execFile` puts both on the error. */
-function commandText(error: unknown): string {
-  if (!(error instanceof Error)) {
-    return ''
-  }
-  const stdout = 'stdout' in error ? String(error.stdout ?? '') : ''
-  const stderr = 'stderr' in error ? String(error.stderr ?? '') : ''
-  return `${stdout}\n${stderr}`
 }
 
 function nodeErrorCode(error: unknown): string | undefined {
