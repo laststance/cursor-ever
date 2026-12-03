@@ -21,6 +21,15 @@ export const LIVE_APP_PATH = '/Applications/Cursor.app'
 /** Bundle id kept on the ad-hoc signature so macOS still recognizes the app. */
 export const BUNDLE_ID = 'com.todesktop.230313mzl4w4u92'
 
+/**
+ * Designated requirement embedded by {@link adHocSignArguments}.
+ * ShipIt copies the running app's designated requirement and checks the downloaded
+ * update with `SecStaticCodeCheckValidityWithErrors`. The official build uses this
+ * same bundle id. A default ad-hoc requirement is this binary's cdhash, which that
+ * update does not have, so the check fails and the menu returns to Check for Updates.
+ */
+const UPDATE_DESIGNATED_REQUIREMENT = `designated => identifier "${BUNDLE_ID}"`
+
 const TEXT_EXTENSIONS = new Set([
   '.strings',
   '.json',
@@ -239,8 +248,7 @@ export async function runPatch(options: RunOptions): Promise<PatchReport> {
     replacements: change.replacements,
   }))
 
-  // A dry run and a bundle that already says Cursor both leave the signature alone.
-  if (options.mode === 'dry-run' || planned.length === 0) {
+  if (options.mode === 'dry-run') {
     return {
       appPath,
       mode: options.mode,
@@ -248,6 +256,11 @@ export async function runPatch(options: RunOptions): Promise<PatchReport> {
       changes,
       resigned: false,
     }
+  }
+
+  // The visible name can already be Cursor while ShipIt is still pinned to this binary.
+  if (planned.length === 0) {
+    return resignWhenUpdateIsPinned(appPath, options, resign)
   }
 
   assertYes(appPath, options)
@@ -326,6 +339,7 @@ export function entitlementsAllowingMismatchedTeams(
 /**
  * Arguments for the outer-bundle ad-hoc sign.
  * {@link realResign} uses this. There is no `--deep` flag, so Electron Framework keeps its Developer ID.
+ * `--requirements` replaces the implicit cdhash pin with {@link UPDATE_DESIGNATED_REQUIREMENT}.
  *
  * @param appPath - Absolute `.app` path.
  * @param entitlementsPath - Plist that already includes {@link DISABLE_LIBRARY_VALIDATION}.
@@ -343,10 +357,41 @@ export function adHocSignArguments(
     'runtime',
     '--identifier',
     BUNDLE_ID,
+    '--requirements',
+    `=${UPDATE_DESIGNATED_REQUIREMENT}`,
     '--entitlements',
     entitlementsPath,
     appPath,
   ]
+}
+
+/**
+ * True when `codesign -d -r-` would make ShipIt reject the official update.
+ * {@link resignWhenUpdateIsPinned} uses this. The implicit ad-hoc requirement
+ * line starts with `# designated => cdhash`.
+ *
+ * @param codesignOutput - Combined stdout and stderr from `codesign -d -r-`.
+ * @returns Whether the designated requirement names `cdhash`.
+ *
+ * @example
+ * ```ts
+ * designatedRequirementPinsThisBinary(
+ *   '# designated => cdhash H"4847a42f52429aad44a10fe2ddcbb46d03454cca"',
+ * )
+ * ```
+ */
+export function designatedRequirementPinsThisBinary(
+  codesignOutput: string,
+): boolean {
+  for (const rawLine of codesignOutput.split('\n')) {
+    const line = rawLine.replace(/^#\s*/, '').trim()
+    // codesign prints one designated requirement. Later lines are other rules.
+    if (!line.startsWith('designated =>')) {
+      continue
+    }
+    return line.includes('cdhash')
+  }
+  return false
 }
 
 /**
@@ -814,6 +859,74 @@ async function writeAtomic(target: string, data: Buffer): Promise<void> {
 
   await handle.close()
   await fs.rename(temporary, target)
+}
+
+/**
+ * Re-signs when the designated requirement is a cdhash and there is no text left to edit.
+ * {@link runPatch} calls this on the second apply. A bundle that is not signed stays unchanged.
+ *
+ * @param appPath - Absolute `.app` path whose display text is already Cursor.
+ * @param options - Same options as {@link runPatch}. `--yes` is still required for the live app.
+ * @param resign - Ad-hoc sign. Tests pass a fake.
+ * @returns A report with `resigned` true only when the cdhash pin was replaced.
+ */
+async function resignWhenUpdateIsPinned(
+  appPath: string,
+  options: RunOptions,
+  resign: Resign,
+): Promise<PatchReport> {
+  const pinned = await designatedRequirementPinsOfficialUpdate(appPath)
+  if (!pinned) {
+    return {
+      appPath,
+      mode: 'apply',
+      backupDir: null,
+      changes: [],
+      resigned: false,
+    }
+  }
+
+  assertYes(appPath, options)
+  await resign(appPath)
+  return {
+    appPath,
+    mode: 'apply',
+    backupDir: null,
+    changes: [],
+    resigned: true,
+  }
+}
+
+/**
+ * Reads the designated requirement and reports the ShipIt cdhash pin.
+ * {@link resignWhenUpdateIsPinned} calls this. Unsigned fixtures return false.
+ *
+ * @param appPath - Absolute `.app` path.
+ * @returns Whether {@link designatedRequirementPinsThisBinary} matches `codesign -d -r-`.
+ * @throws When `codesign` fails for a reason other than a missing binary or an unsigned bundle.
+ */
+async function designatedRequirementPinsOfficialUpdate(
+  appPath: string,
+): Promise<boolean> {
+  try {
+    const listed = await execFileAsync('codesign', ['-d', '-r-', appPath], {
+      encoding: 'utf8',
+      maxBuffer: 1024 * 1024,
+    })
+    return designatedRequirementPinsThisBinary(
+      `${listed.stdout}\n${listed.stderr}`,
+    )
+  } catch (error) {
+    // Linux and Windows have no codesign. An unsigned macOS fixture says "not signed".
+    const detail =
+      error instanceof Error
+        ? `${error.message}\n${'stderr' in error ? String(error.stderr ?? '') : ''}`
+        : ''
+    if (nodeErrorCode(error) === 'ENOENT' || detail.includes('not signed')) {
+      return false
+    }
+    throw error
+  }
 }
 
 function nodeErrorCode(error: unknown): string | undefined {

@@ -12,10 +12,10 @@ pnpm check             # Complete local gate
 
 ## Test layers
 
-| Layer      | Location                      | What it proves                                                                                                                                                                                                                  |
-| ---------- | ----------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| Unit       | `src/cursor-name.test.ts`     | Display text becomes `Cursor`, identifiers stay, a second apply does not re-sign, restore returns the old text, a path outside the app is refused, and the ad-hoc entitlements would load Electron Framework team `VDXQ22DGB9`. |
-| macOS sign | same file, skipped off Darwin | `codesign` embeds `com.apple.security.cs.disable-library-validation` on a fixture `.app`.                                                                                                                                       |
+| Layer      | Location                      | What it proves                                                                                                                                                                                                                                                                    |
+| ---------- | ----------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Unit       | `src/cursor-name.test.ts`     | Display text becomes `Cursor`, identifiers stay, a second apply does not re-sign, a cdhash signature is re-signed to the bundle id, restore returns the old text, a path outside the app is refused, and the ad-hoc entitlements would load Electron Framework team `VDXQ22DGB9`. |
+| macOS sign | same file, skipped off Darwin | `codesign` embeds `com.apple.security.cs.disable-library-validation` on a fixture `.app`.                                                                                                                                                                                         |
 
 CI runs the suite on Linux, Windows and macOS. Codecov receives one Linux report to avoid duplicate uploads. The upload passes the organization `CODECOV_TOKEN` and sets `fail_ci_if_error`; a fork PR cannot read that secret.
 
