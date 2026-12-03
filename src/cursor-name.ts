@@ -903,7 +903,7 @@ async function resignWhenUpdateIsPinned(
  *
  * @param appPath - Absolute `.app` path.
  * @returns Whether {@link designatedRequirementPinsThisBinary} matches `codesign -d -r-`.
- * @throws When `codesign` fails for a reason other than an unsigned bundle.
+ * @throws When `codesign` fails for a reason other than a missing binary or an unsigned bundle.
  */
 async function designatedRequirementPinsOfficialUpdate(
   appPath: string,
@@ -917,8 +917,11 @@ async function designatedRequirementPinsOfficialUpdate(
       `${listed.stdout}\n${listed.stderr}`,
     )
   } catch (error) {
-    // buildFixture has no Mach-O signature. That is not the update pin.
-    if (commandText(error).includes('not signed')) {
+    // Linux and Windows have no codesign. An unsigned fixture is not the ShipIt pin.
+    if (
+      nodeErrorCode(error) === 'ENOENT' ||
+      commandText(error).includes('not signed')
+    ) {
       return false
     }
     throw error
