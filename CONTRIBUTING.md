@@ -4,7 +4,7 @@ Thank you for helping put the Cursor display name back on the macOS app.
 
 ## Before changing behavior
 
-Search [existing issues](https://github.com/laststance/cursor-ever/issues) before starting. Include a minimal reproduction, the cursor-ever version and your environment, expected behavior, and actual behavior. Never include credentials or private source code. For vulnerabilities, use [SECURITY.md](SECURITY.md). Out-of-scope follow-ups live in [TODOS.md](TODOS.md).
+Search [existing issues](https://github.com/laststance/cursor-ever/issues) before starting. Include a minimal reproduction, the cursor-ever version and your environment, expected behavior, and actual behavior. Never include credentials or private source code. For vulnerabilities, use [SECURITY.md](SECURITY.md). Out-of-scope follow-ups go to GitHub Issues, not a TODOS.md file.
 
 ## Local setup
 
