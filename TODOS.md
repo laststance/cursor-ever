@@ -4,12 +4,4 @@ Tracked follow-ups for cursor-ever.
 
 ## Repository
 
-### Protect main with a ruleset
-
-**What:** Add a branch ruleset that requires the Test, Build, TypeCheck, Lint and Format checks, a pull request, and blocks force pushes.
-
-**Why:** OpenSSF Scorecard's Branch-Protection and Code-Review checks stay low without it, and a direct push can currently skip CI.
-
-**Effort:** S
-**Priority:** P2
-**Depends on:** Nothing
+No open setup tasks. `main` is protected by the ruleset `Protect main` (https://github.com/laststance/cursor-ever/rules/28634708). It requires a pull request, blocks force pushes, and requires Test on Ubuntu, Windows, and macOS, plus build, typecheck, lint, and format.
