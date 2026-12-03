@@ -225,38 +225,252 @@ export async function runPatch(options: RunOptions): Promise<PatchReport> {
   }
 }
 
+/** Hardened Runtime entitlement that allows a binary to load code signed by another team. */
+export const DISABLE_LIBRARY_VALIDATION = "com.apple.security.cs.disable-library-validation"
+
 /**
- * Re-signs the outer bundle with an ad-hoc signature and the entitlements it already had.
+ * Puts {@link DISABLE_LIBRARY_VALIDATION} on the entitlements the app already has.
+ * {@link realResign} calls this before the ad-hoc sign. The main binary's Team ID is unset
+ * after that sign, and Electron Framework stays on Cursor's Developer ID. Hardened Runtime
+ * aborts at launch with "different Team IDs" unless this entitlement is present.
+ *
+ * @param entitlementsXml - XML plist from `codesign -d --entitlements :-`. Empty when the app has none.
+ * @returns Plist XML that includes {@link DISABLE_LIBRARY_VALIDATION} and the previous keys.
+ *
+ * @example
+ * ```ts
+ * const plist = entitlementsAllowingMismatchedTeams(
+ *   `<?xml version="1.0" encoding="UTF-8"?><plist version="1.0"><dict><key>com.apple.security.cs.allow-jit</key><true/></dict></plist>`,
+ * )
+ * ```
+ */
+export function entitlementsAllowingMismatchedTeams(entitlementsXml: string): string {
+  const entry = `<key>${DISABLE_LIBRARY_VALIDATION}</key><true/>`
+  // A present key whose value is false still aborts at launch. Flip that value.
+  if (entitlementIsTrue(entitlementsXml, DISABLE_LIBRARY_VALIDATION)) {
+    return entitlementsXml
+  }
+  const falseValue = new RegExp(
+    `(<key>\\s*${escapeRegExp(DISABLE_LIBRARY_VALIDATION)}\\s*</key>\\s*)<false\\s*(?:/>|>\\s*</false>)`,
+  )
+  if (falseValue.test(entitlementsXml)) {
+    return entitlementsXml.replace(falseValue, "$1<true/>")
+  }
+
+  const dictEnd = entitlementsXml.lastIndexOf("</dict>")
+  const hasPlist = entitlementsXml.includes("<?xml") || entitlementsXml.includes("<plist")
+  // codesign prints a full plist when the app already has entitlements. Insert before the root </dict>.
+  if (dictEnd !== -1 && hasPlist) {
+    return entitlementsXml.slice(0, dictEnd) + entry + entitlementsXml.slice(dictEnd)
+  }
+
+  return [
+    `<?xml version="1.0" encoding="UTF-8"?>`,
+    `<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">`,
+    `<plist version="1.0"><dict>${entry}</dict></plist>`,
+    ``,
+  ].join("\n")
+}
+
+/**
+ * Arguments for the outer-bundle ad-hoc sign.
+ * {@link realResign} uses this. There is no `--deep` flag, so Electron Framework keeps its Developer ID.
+ *
+ * @param appPath - Absolute `.app` path.
+ * @param entitlementsPath - Plist that already includes {@link DISABLE_LIBRARY_VALIDATION}.
+ * @returns The `codesign` argument list, excluding the `codesign` binary itself.
+ */
+export function adHocSignArguments(appPath: string, entitlementsPath: string): string[] {
+  return [
+    "--force",
+    "--sign",
+    "-",
+    "--options",
+    "runtime",
+    "--identifier",
+    BUNDLE_ID,
+    "--entitlements",
+    entitlementsPath,
+    appPath,
+  ]
+}
+
+/**
+ * Team ID printed by `codesign -dv`. `not set` is the empty team of an ad-hoc signature.
+ * {@link launchAbortsOnElectronFramework} compares the result with Electron Framework's team.
+ *
+ * @param display - Combined `codesign -dv` text.
+ * @returns The team id, or an empty string when the signature has none.
+ *
+ * @example
+ * ```ts
+ * teamIdFromCodesignDisplay("TeamIdentifier=not set")
+ * ```
+ */
+export function teamIdFromCodesignDisplay(display: string): string {
+  const match = display.match(/^TeamIdentifier=(.*)$/m)
+  if (match === null) {
+    return ""
+  }
+  const value = match[1].trim()
+  // Ad-hoc signatures print this exact phrase. It is not a team.
+  if (value === "not set") {
+    return ""
+  }
+  return value
+}
+
+/**
+ * Whether dyld will SIGABRT while loading Electron Framework.
+ * Called after {@link realResign}. `codesign --verify --deep --strict` stays green for this crash,
+ * because the framework signature is valid and only the Team IDs differ.
+ *
+ * @param mainTeamId - Team of `Contents/MacOS/Cursor` after the ad-hoc sign. Empty for ad-hoc.
+ * @param frameworkTeamId - Team of Electron Framework, or null when that framework is not in the bundle.
+ * @param entitlementsXml - Entitlements embedded in the main executable.
+ * @returns True when launch hits `different Team IDs` and the library-validation entitlement is not true.
+ */
+export function launchAbortsOnElectronFramework(
+  mainTeamId: string,
+  frameworkTeamId: string | null,
+  entitlementsXml: string,
+): boolean {
+  // No Electron Framework means this launch path cannot hit the mismatch.
+  if (frameworkTeamId === null) {
+    return false
+  }
+  // The original Developer ID app loads the framework because both teams match.
+  if (mainTeamId === frameworkTeamId) {
+    return false
+  }
+  return !entitlementIsTrue(entitlementsXml, DISABLE_LIBRARY_VALIDATION)
+}
+
+/**
+ * True when `key` is followed by a true boolean in an entitlements plist.
+ * {@link entitlementsAllowingMismatchedTeams} and {@link launchAbortsOnElectronFramework} both use this.
+ *
+ * @param xml - Entitlements plist text.
+ * @param key - Entitlement key, such as {@link DISABLE_LIBRARY_VALIDATION}.
+ * @returns Whether that key's value is true.
+ */
+export function entitlementIsTrue(xml: string, key: string): boolean {
+  const pattern = new RegExp(
+    `<key>\\s*${escapeRegExp(key)}\\s*</key>\\s*<true\\s*(?:/>|>\\s*</true>)`,
+  )
+  return pattern.test(xml)
+}
+
+/** Escapes a literal entitlement key for the plist matchers above. */
+function escapeRegExp(value: string): string {
+  return value.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")
+}
+
+/**
+ * Re-signs the outer bundle ad-hoc and allows Cursor's Developer ID frameworks to load.
  * Called only from {@link runPatch} when the CLI does not inject a fake.
  *
  * @param appPath - Absolute `.app` path whose resources were just edited.
- * @throws When entitlements cannot be read, signing fails, or `codesign --verify` fails.
+ * @throws When entitlements cannot be read, signing fails, verify fails, or the Team ID mismatch would still abort launch.
+ *
+ * @example
+ * ```ts
+ * await realResign("/Applications/Cursor.app")
+ * ```
  */
 export async function realResign(appPath: string): Promise<void> {
   const listed = await execFileAsync("codesign", ["-d", "--entitlements", ":-", appPath], {
     encoding: "utf8",
     maxBuffer: 10 * 1024 * 1024,
   })
-  const entitlements = listed.stdout
+  // Ad-hoc main binary has no Team ID. Electron Framework keeps team VDXQ22DGB9.
+  const entitlements = entitlementsAllowingMismatchedTeams(entitlementsXmlFromCodesign(listed))
   const temporaryDirectory = await fs.mkdtemp(path.join(os.tmpdir(), "cursor-ever-entitlements-"))
 
   try {
-    const args = ["--force", "--sign", "-", "--options", "runtime", "--identifier", BUNDLE_ID, appPath]
-
-    // An app with no entitlements still gets an ad-hoc runtime signature.
-    if (entitlements.includes("<?xml") || entitlements.includes("<plist")) {
-      const entitlementsPath = path.join(temporaryDirectory, "entitlements.plist")
-      await fs.writeFile(entitlementsPath, entitlements)
-      args.splice(args.length - 1, 0, "--entitlements", entitlementsPath)
-    }
-
-    await execFileAsync("codesign", args, { maxBuffer: 10 * 1024 * 1024 })
+    const entitlementsPath = path.join(temporaryDirectory, "entitlements.plist")
+    await fs.writeFile(entitlementsPath, entitlements)
+    await execFileAsync("codesign", adHocSignArguments(appPath, entitlementsPath), {
+      maxBuffer: 10 * 1024 * 1024,
+    })
+    // The seal can be valid while dyld still aborts on the Team ID mismatch.
     await execFileAsync("codesign", ["--verify", "--strict", appPath], {
       maxBuffer: 10 * 1024 * 1024,
     })
+    await assertElectronFrameworkWillLoad(appPath)
   } finally {
     await fs.rm(temporaryDirectory, { recursive: true, force: true })
   }
+}
+
+/**
+ * Plist text from `codesign -d --entitlements :-`.
+ * Some codesign builds write the plist to stderr. {@link realResign} uses whichever stream has it.
+ *
+ * @param result - stdout and stderr from codesign.
+ * @returns The plist text, or stdout when neither stream has one.
+ */
+export function entitlementsXmlFromCodesign(result: { stdout: string, stderr: string }): string {
+  if (result.stdout.includes("<plist") || result.stdout.includes("<?xml")) {
+    return result.stdout
+  }
+  if (result.stderr.includes("<plist") || result.stderr.includes("<?xml")) {
+    return result.stderr
+  }
+  return result.stdout
+}
+
+const ELECTRON_FRAMEWORK = path.join("Contents", "Frameworks", "Electron Framework.framework")
+
+/**
+ * Throws when the signed bundle would still SIGABRT loading Electron Framework.
+ * {@link realResign} calls this after `codesign --verify`, which does not compare Team IDs.
+ *
+ * @param appPath - Bundle that was just ad-hoc signed.
+ * @throws When the main team and Electron Framework's team differ and library validation is still on.
+ */
+async function assertElectronFrameworkWillLoad(appPath: string): Promise<void> {
+  const listed = await execFileAsync("codesign", ["-d", "--entitlements", ":-", appPath], {
+    encoding: "utf8",
+    maxBuffer: 10 * 1024 * 1024,
+  })
+  const frameworkPath = path.join(appPath, ELECTRON_FRAMEWORK)
+  let frameworkTeamId: string | null = null
+  try {
+    await fs.stat(frameworkPath)
+    frameworkTeamId = await readTeamId(frameworkPath)
+  } catch (error) {
+    const code = error instanceof Error && "code" in error ? error.code : undefined
+    // A fixture without the framework cannot hit the Cursor launch crash.
+    if (code !== "ENOENT") {
+      throw error
+    }
+  }
+
+  const mainTeamId = await readTeamId(appPath)
+  const entitlementsXml = entitlementsXmlFromCodesign(listed)
+  if (!launchAbortsOnElectronFramework(mainTeamId, frameworkTeamId, entitlementsXml)) {
+    return
+  }
+
+  throw new Error(
+    `Refusing the ad-hoc signature. Electron Framework team ${frameworkTeamId} does not match the main binary, and ${DISABLE_LIBRARY_VALIDATION} is not set. codesign --verify does not catch this, and launch aborts with SIGABRT.`,
+  )
+}
+
+/**
+ * Team ID of a signed path. `codesign -dv` writes it to stderr.
+ * {@link assertElectronFrameworkWillLoad} calls this for the app and for Electron Framework.
+ *
+ * @param target - Executable, framework, or `.app` bundle.
+ * @returns Team ID, or an empty string for an ad-hoc signature.
+ */
+async function readTeamId(target: string): Promise<string> {
+  const display = await execFileAsync("codesign", ["-dv", target], {
+    encoding: "utf8",
+    maxBuffer: 1024 * 1024,
+  })
+  return teamIdFromCodesignDisplay(`${display.stdout}\n${display.stderr}`)
 }
 
 /**

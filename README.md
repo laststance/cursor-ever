@@ -27,7 +27,9 @@ node src/cursor-name.ts --yes
 
 ## Signature
 
-Any edit breaks the Developer ID seal. The tool then signs the app ad-hoc. macOS treats that as a different app and forgets Accessibility, Screen Recording, and the other permissions you granted. Grant them again on the next launch.
+Any edit breaks the Developer ID seal. The tool then signs the outer app ad-hoc, and it does not pass `--deep`, so Electron Framework and the helpers stay on Cursor's Developer ID (`VDXQ22DGB9`). The main binary's Team ID is unset. Hardened Runtime aborts at launch (`different Team IDs`, `SIGABRT` from dyld) unless the ad-hoc signature includes `com.apple.security.cs.disable-library-validation`. The tool adds that entitlement and keeps the entitlements the app already had. `codesign --verify --deep --strict` still succeeds when this crash would happen, so after signing the tool compares the two Team IDs and fails the run if the entitlement is missing.
+
+macOS treats the ad-hoc app as a different app and forgets Accessibility, Screen Recording, and the other permissions you granted. Grant them again on the next launch.
 
 Reinstall Cursor to get the original signature back. An update from the app also puts the Grok Build name back, so run this tool again after an update.
 

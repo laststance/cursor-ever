@@ -4,13 +4,24 @@ import os from "node:os"
 import path from "node:path"
 import { test } from "node:test"
 
+import { execFile } from "node:child_process"
+import { promisify } from "node:util"
+
 import {
+  DISABLE_LIBRARY_VALIDATION,
   DISPLAY_FROM,
   LIVE_APP_PATH,
+  adHocSignArguments,
+  entitlementsAllowingMismatchedTeams,
+  launchAbortsOnElectronFramework,
   optionsFromArgv,
+  realResign,
   runPatch,
+  teamIdFromCodesignDisplay,
   type Resign,
 } from "./cursor-name.ts"
+
+const execFileAsync = promisify(execFile)
 
 const STRINGS_RELATIVE = path.join("Contents", "Resources", "en.lproj", "InfoPlist.strings")
 const PRODUCT_RELATIVE = path.join("Contents", "Resources", "app", "product.json")
@@ -289,4 +300,145 @@ test("the CLI guards /Applications/Cursor.app unless --yes is present", () => {
   assert.equal(otherApp.appPath, "/tmp/Example.app")
   assert.equal(otherApp.requireYesFor, "/Applications/Cursor.app")
   assert.equal(confirmed.yes, true)
+})
+
+test("re-sign keeps allow-jit and adds the entitlement that lets Electron Framework load", () => {
+  // Arrange
+  const original = `<?xml version="1.0" encoding="UTF-8"?><plist version="1.0"><dict><key>com.apple.security.cs.allow-jit</key><true/></dict></plist>`
+
+  // Act
+  const signed = entitlementsAllowingMismatchedTeams(original)
+  const signedAgain = entitlementsAllowingMismatchedTeams(signed)
+
+  // Assert
+  assert.equal(signed.includes(DISABLE_LIBRARY_VALIDATION), true)
+  assert.equal(signed.includes("com.apple.security.cs.allow-jit"), true)
+  assert.equal(signedAgain, signed)
+})
+
+test("a false library-validation entitlement is turned on before the ad-hoc sign", () => {
+  // Arrange
+  const original = `<?xml version="1.0" encoding="UTF-8"?><plist version="1.0"><dict><key>com.apple.security.cs.allow-jit</key><true/><key>com.apple.security.cs.disable-library-validation</key><false/></dict></plist>`
+
+  // Act
+  const signed = entitlementsAllowingMismatchedTeams(original)
+
+  // Assert
+  assert.equal(
+    signed,
+    `<?xml version="1.0" encoding="UTF-8"?><plist version="1.0"><dict><key>com.apple.security.cs.allow-jit</key><true/><key>com.apple.security.cs.disable-library-validation</key><true/></dict></plist>`,
+  )
+})
+
+test("the recorded Team ID mismatch aborts launch until library validation is disabled", () => {
+  // Arrange
+  const allowJitOnly = `<?xml version="1.0" encoding="UTF-8"?><plist version="1.0"><dict><key>com.apple.security.cs.allow-jit</key><true/></dict></plist>`
+  const mainTeamId = teamIdFromCodesignDisplay("TeamIdentifier=not set\n")
+  const frameworkTeamId = teamIdFromCodesignDisplay("TeamIdentifier=VDXQ22DGB9\n")
+
+  // Act
+  const aborts = launchAbortsOnElectronFramework(mainTeamId, frameworkTeamId, allowJitOnly)
+  const loads = launchAbortsOnElectronFramework(
+    mainTeamId,
+    frameworkTeamId,
+    entitlementsAllowingMismatchedTeams(allowJitOnly),
+  )
+  const originalApp = launchAbortsOnElectronFramework("VDXQ22DGB9", "VDXQ22DGB9", allowJitOnly)
+
+  // Assert
+  assert.equal(mainTeamId, "")
+  assert.equal(frameworkTeamId, "VDXQ22DGB9")
+  assert.equal(aborts, true)
+  assert.equal(loads, false)
+  assert.equal(originalApp, false)
+})
+
+test("the ad-hoc sign does not re-sign Electron Framework with --deep", () => {
+  // Arrange
+  const appPath = "/tmp/Example.app"
+  const entitlementsPath = "/tmp/entitlements.plist"
+
+  // Act
+  const args = adHocSignArguments(appPath, entitlementsPath)
+
+  // Assert
+  assert.equal(args.includes("--deep"), false)
+  assert.equal(args.includes("--options"), true)
+  assert.equal(args.includes("runtime"), true)
+  assert.equal(args.includes("--entitlements"), true)
+  assert.equal(args.includes(entitlementsPath), true)
+  assert.equal(args[args.length - 1], appPath)
+})
+
+test("re-sign adds the Electron Framework entitlement when the app has none", () => {
+  // Arrange
+  const original = ""
+
+  // Act
+  const signed = entitlementsAllowingMismatchedTeams(original)
+
+  // Assert
+  assert.equal(signed.includes(DISABLE_LIBRARY_VALIDATION), true)
+  assert.equal(signed.includes("<plist"), true)
+})
+
+test("ad-hoc re-sign embeds the entitlement that lets a Developer ID Electron Framework load", async () => {
+  // Arrange
+  const root = await fs.mkdtemp(path.join(os.tmpdir(), "cursor-ever-resign-"))
+  const appPath = path.join(root, "Example.app")
+  const executablePath = path.join(appPath, "Contents", "MacOS", "Example")
+  const entitlementsPath = path.join(root, "entitlements.plist")
+  await fs.mkdir(path.dirname(executablePath), { recursive: true })
+  await fs.copyFile("/bin/ls", executablePath)
+  await fs.writeFile(
+    path.join(appPath, "Contents", "Info.plist"),
+    `<?xml version="1.0" encoding="UTF-8"?>
+<plist version="1.0"><dict>
+<key>CFBundleExecutable</key><string>Example</string>
+<key>CFBundleIdentifier</key><string>com.example.fixture</string>
+<key>CFBundleName</key><string>Example</string>
+<key>CFBundlePackageType</key><string>APPL</string>
+</dict></plist>
+`,
+  )
+  await fs.writeFile(
+    entitlementsPath,
+    `<?xml version="1.0" encoding="UTF-8"?><plist version="1.0"><dict><key>com.apple.security.cs.allow-jit</key><true/></dict></plist>`,
+  )
+  await execFileAsync("codesign", [
+    "--force",
+    "--sign",
+    "-",
+    "--identifier",
+    "com.example.fixture",
+    "--entitlements",
+    entitlementsPath,
+    appPath,
+  ])
+
+  try {
+    // Act
+    await realResign(appPath)
+
+    // Assert
+    const listed = await execFileAsync("codesign", ["-d", "--entitlements", ":-", appPath], {
+      encoding: "utf8",
+      maxBuffer: 1024 * 1024,
+    })
+    const display = await execFileAsync("codesign", ["-dv", appPath], {
+      encoding: "utf8",
+      maxBuffer: 1024 * 1024,
+    })
+    const mainTeamId = teamIdFromCodesignDisplay(`${display.stdout}\n${display.stderr}`)
+    assert.equal(listed.stdout.includes(DISABLE_LIBRARY_VALIDATION), true)
+    assert.equal(listed.stdout.includes("com.apple.security.cs.allow-jit"), true)
+    assert.equal(mainTeamId, "")
+    // The crash's Electron Framework team, paired with this ad-hoc main binary.
+    assert.equal(
+      launchAbortsOnElectronFramework(mainTeamId, "VDXQ22DGB9", listed.stdout),
+      false,
+    )
+  } finally {
+    await fs.rm(root, { recursive: true, force: true })
+  }
 })
