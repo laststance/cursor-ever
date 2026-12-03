@@ -1,21 +1,17 @@
 {
   "$schema": "./node_modules/fallow/schema.json",
-  "entry": [
-    "src/cursor-name.ts",
-    "src/**/*.test.ts",
-    "vitest.config.mts",
-    "eslint.config.mjs"
-  ],
+  "entry": ["src/**/*.test.ts", "vitest.config.mts", "eslint.config.mjs"],
   "health": {
-    "ignore": ["**/test/**", "**/*.test.ts"],
+    "ignore": ["**/*.test.ts"],
     "coverage": "coverage/coverage-final.json"
   },
   "duplicates": {
-    "ignore": ["**/test/**", "**/*.test.ts"]
+    "ignore": ["**/*.test.ts"]
   },
   "framework": [
     {
       "name": "repository-tools",
+      "detection": { "type": "fileExists", "pattern": "scripts/*.mjs" },
       "entryPoints": ["scripts/*.mjs"],
       "entryPointRole": "support",
       "toolingDependencies": ["typescript-compiler"]

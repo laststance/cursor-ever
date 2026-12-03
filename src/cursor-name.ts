@@ -117,55 +117,94 @@ export function defaultBackupRoot(): string {
  * const options = optionsFromArgv(["--dry-run"])
  * ```
  */
+type ArgvState = {
+  appPath: string
+  mode: PatchMode
+  yes: boolean
+  sawDryRun: boolean
+  sawRestore: boolean
+}
+
+/**
+ * Applies one CLI flag to {@link ArgvState}.
+ * {@link optionsFromArgv} calls this once per argument.
+ *
+ * @param state - Flags collected so far. This function writes into it.
+ * @param argv - The full argument list.
+ * @param index - Index of the argument being read.
+ * @returns The index of the last argument consumed.
+ * @throws When the flag is unknown, or `--app` has no path.
+ */
+function applyArgument(
+  state: ArgvState,
+  argv: string[],
+  index: number,
+): number {
+  const argument = argv[index]
+  if (argument === '--dry-run') {
+    state.sawDryRun = true
+    state.mode = 'dry-run'
+    return index
+  }
+  if (argument === '--restore') {
+    state.sawRestore = true
+    state.mode = 'restore'
+    return index
+  }
+  if (argument === '--yes') {
+    state.yes = true
+    return index
+  }
+  if (argument === '--help' || argument === '-h') {
+    throw new Error('HELP')
+  }
+  if (argument === '--app') {
+    return readAppPath(state, argv, index)
+  }
+  throw new Error(`Unknown argument ${argument}`)
+}
+
+/**
+ * Reads the path after `--app`.
+ * {@link applyArgument} calls this when that flag is present.
+ *
+ * @param state - Receives the path.
+ * @param argv - The full argument list.
+ * @param index - Index of `--app`.
+ * @returns The index of the path argument.
+ * @throws When the next token is missing or is another flag.
+ */
+function readAppPath(state: ArgvState, argv: string[], index: number): number {
+  const next = argv[index + 1]
+  if (next === undefined || next.startsWith('--')) {
+    throw new Error('--app needs a path')
+  }
+  state.appPath = next
+  return index + 1
+}
+
 export function optionsFromArgv(argv: string[]): RunOptions {
-  let appPath = LIVE_APP_PATH
-  let mode: PatchMode = 'apply'
-  let yes = false
-  let sawDryRun = false
-  let sawRestore = false
-
-  for (let index = 0; index < argv.length; index += 1) {
-    const argument = argv[index]
-
-    // Mode flags are exclusive. A later check rejects both.
-    if (argument === '--dry-run') {
-      sawDryRun = true
-      mode = 'dry-run'
-      continue
-    }
-    if (argument === '--restore') {
-      sawRestore = true
-      mode = 'restore'
-      continue
-    }
-    if (argument === '--yes') {
-      yes = true
-      continue
-    }
-    if (argument === '--help' || argument === '-h') {
-      throw new Error('HELP')
-    }
-    if (argument === '--app') {
-      const next = argv[index + 1]
-      if (next === undefined || next.startsWith('--')) {
-        throw new Error('--app needs a path')
-      }
-      appPath = next
-      index += 1
-      continue
-    }
-
-    throw new Error(`Unknown argument ${argument}`)
+  const state: ArgvState = {
+    appPath: LIVE_APP_PATH,
+    mode: 'apply',
+    yes: false,
+    sawDryRun: false,
+    sawRestore: false,
   }
 
-  if (sawDryRun && sawRestore) {
+  for (let index = 0; index < argv.length; index += 1) {
+    index = applyArgument(state, argv, index)
+  }
+
+  // Mode flags are exclusive. The loop records both before this check.
+  if (state.sawDryRun && state.sawRestore) {
     throw new Error('Use either --dry-run or --restore')
   }
 
   return {
-    appPath,
-    mode,
-    yes,
+    appPath: state.appPath,
+    mode: state.mode,
+    yes: state.yes,
     requireYesFor: LIVE_APP_PATH,
   }
 }
@@ -573,8 +612,11 @@ async function restoreApp(
   const planned: PlannedChange[] = []
   for (const relativePath of found.marker.files) {
     const target = path.join(appPath, relativePath)
+    const backupFile = path.join(found.directory, relativePath)
+    assertInside(appPath, target)
+    assertInside(found.directory, backupFile)
     const previous = await fs.readFile(target)
-    const next = await fs.readFile(path.join(found.directory, relativePath))
+    const next = await fs.readFile(backupFile)
 
     // A second restore sees the backup bytes already in place and does no work.
     if (previous.equals(next)) {
@@ -630,6 +672,7 @@ async function collectChanges(appPath: string): Promise<PlannedChange[]> {
       continue
     }
 
+    assertInside(appPath, filePath)
     const previous = await fs.readFile(filePath)
 
     // A NUL means the file is binary. The display string in those files is left alone.
@@ -693,7 +736,10 @@ async function writeBackup(
   for (const change of planned) {
     const relativePath = path.relative(appPath, change.path)
     relativePaths.push(relativePath)
-    await writeAtomic(path.join(backupDir, relativePath), change.previous)
+    const backupFile = path.join(backupDir, relativePath)
+    assertInside(backupDir, backupFile)
+    assertInside(appPath, change.path)
+    await writeAtomic(backupFile, change.previous)
   }
 
   const marker: BackupMarker = {
@@ -721,7 +767,28 @@ async function writePrevious(planned: PlannedChange[]): Promise<void> {
   }
 }
 
+/**
+ * Rejects a path that can leave its root through `..`.
+ * File writes call this before `node:fs` so a backup entry cannot escape the app or backup directory.
+ *
+ * @param root - Directory the path must stay inside.
+ * @param candidate - Path about to be read or written.
+ * @throws When the resolved path is outside `root`.
+ */
+function assertInside(root: string, candidate: string): void {
+  const relativePath = path.relative(
+    path.resolve(root),
+    path.resolve(candidate),
+  )
+  if (relativePath.startsWith('..') || path.isAbsolute(relativePath)) {
+    throw new Error(`Refusing a path outside ${root}`)
+  }
+}
+
 async function writeAtomic(target: string, data: Buffer): Promise<void> {
+  if (target.split(path.sep).includes('..')) {
+    throw new Error('Refusing a path that contains ..')
+  }
   await fs.mkdir(path.dirname(target), { recursive: true })
   const temporary = `${target}.${process.pid}.cursor-ever.tmp`
   const handle = await fs.open(temporary, 'w')
@@ -739,6 +806,41 @@ async function writeAtomic(target: string, data: Buffer): Promise<void> {
   await fs.rename(temporary, target)
 }
 
+function nodeErrorCode(error: unknown): string | undefined {
+  if (!(error instanceof Error) || !('code' in error)) {
+    return undefined
+  }
+  return String(error.code)
+}
+
+/**
+ * Reads one backup marker when it belongs to this app.
+ * {@link newestBackup} calls this for every directory under the backup root.
+ *
+ * @param directory - One timestamp directory.
+ * @param appPath - App the restore is for.
+ * @returns The marker, or null when the directory is unfinished or for another app.
+ */
+async function readBackupMarker(
+  directory: string,
+  appPath: string,
+): Promise<BackupMarker | null> {
+  try {
+    const raw = await fs.readFile(path.join(directory, BACKUP_MARKER), 'utf8')
+    const marker = JSON.parse(raw) as BackupMarker
+    if (marker.appPath !== appPath) {
+      return null
+    }
+    return marker
+  } catch (error) {
+    // A directory without a marker is an unfinished backup.
+    if (nodeErrorCode(error) === 'ENOENT') {
+      return null
+    }
+    throw error
+  }
+}
+
 async function newestBackup(
   backupRoot: string,
   appPath: string,
@@ -747,9 +849,7 @@ async function newestBackup(
   try {
     names = await fs.readdir(backupRoot)
   } catch (error) {
-    const code =
-      error instanceof Error && 'code' in error ? error.code : undefined
-    if (code === 'ENOENT') {
+    if (nodeErrorCode(error) === 'ENOENT') {
       return null
     }
     throw error
@@ -758,23 +858,8 @@ async function newestBackup(
   const matches: { directory: string; marker: BackupMarker }[] = []
   for (const name of names) {
     const directory = path.join(backupRoot, name)
-    const markerPath = path.join(directory, BACKUP_MARKER)
-
-    let raw: string
-    try {
-      raw = await fs.readFile(markerPath, 'utf8')
-    } catch (error) {
-      const code =
-        error instanceof Error && 'code' in error ? error.code : undefined
-      // A directory without a marker is an unfinished backup.
-      if (code === 'ENOENT') {
-        continue
-      }
-      throw error
-    }
-
-    const marker = JSON.parse(raw) as BackupMarker
-    if (marker.appPath !== appPath) {
+    const marker = await readBackupMarker(directory, appPath)
+    if (marker === null) {
       continue
     }
     matches.push({ directory, marker })

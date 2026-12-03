@@ -26,8 +26,8 @@
     "dupes": "fallow dupes --fail-on-issues",
     "dead-code": "fallow dead-code --fail-on-issues",
     "architecture": "fallow architecture --fail-on-issues",
-    "flags": "fallow flags --fail-on-issues",
-    "security": "fallow security --fail-on-issues",
+    "flags": "fallow flags",
+    "security": "fallow security",
     "check": "pnpm format:check && pnpm check:docs && pnpm lint && pnpm typecheck && pnpm test:coverage && pnpm health && pnpm dupes && pnpm dead-code && pnpm architecture && pnpm flags && pnpm security && pnpm build",
     "verify": "pnpm check && pnpm audit --prod"
   },

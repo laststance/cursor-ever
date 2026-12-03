@@ -14,6 +14,7 @@ import {
   adHocSignArguments,
   entitlementsAllowingMismatchedTeams,
   launchAbortsOnElectronFramework,
+  main,
   optionsFromArgv,
   realResign,
   runPatch,
@@ -521,5 +522,132 @@ test('ad-hoc re-sign embeds the entitlement that lets a Developer ID Electron Fr
     )
   } finally {
     await fs.rm(root, { recursive: true, force: true })
+  }
+})
+
+test('restore refuses a backup entry that leaves the app directory', async () => {
+  // Arrange
+  const fixture = await buildFixture()
+  const recorded = recordingResign()
+  const applied = await runPatch({
+    appPath: fixture.appPath,
+    mode: 'apply',
+    yes: false,
+    backupRoot: fixture.backupRoot,
+    resign: recorded.resign,
+  })
+  const markerPath = path.join(
+    applied.backupDir ?? '',
+    'cursor-name-backup.json',
+  )
+  const marker = JSON.parse(await fs.readFile(markerPath, 'utf8')) as {
+    files: string[]
+  }
+  marker.files.unshift('../outside.txt')
+  await fs.writeFile(markerPath, `${JSON.stringify(marker)}\n`)
+
+  try {
+    // Act
+    await assert.rejects(
+      async () =>
+        runPatch({
+          appPath: fixture.appPath,
+          mode: 'restore',
+          yes: false,
+          backupRoot: fixture.backupRoot,
+          resign: recorded.resign,
+        }),
+      (error: unknown) => {
+        assert.equal(
+          error instanceof Error ? error.message : '',
+          `Refusing a path outside ${fixture.appPath}`,
+        )
+        return true
+      },
+    )
+
+    // Assert
+    assert.equal(
+      await fs.readFile(path.join(fixture.appPath, STRINGS_RELATIVE), 'utf8'),
+      CURSOR_STRINGS,
+    )
+  } finally {
+    await fs.rm(fixture.root, { recursive: true, force: true })
+  }
+})
+
+test('help prints usage and leaves the exit code unset', async () => {
+  // Arrange
+  const lines: string[] = []
+  const log = console.log
+  console.log = (message?: unknown): void => {
+    lines.push(String(message))
+  }
+  process.exitCode = undefined
+
+  try {
+    // Act
+    await main(['--help'])
+
+    // Assert
+    assert.equal(
+      lines.join('\n'),
+      'Usage: node src/cursor-name.ts [--app <path>] [--dry-run | --restore] [--yes]\n\nReplaces the display text Grok Build with Cursor inside a macOS app bundle.\nThe default app is /Applications/Cursor.app and that path requires --yes.\nQuit Cursor before an apply. Then grant permissions again on the next launch.',
+    )
+    assert.equal(process.exitCode, undefined)
+  } finally {
+    console.log = log
+  }
+})
+
+test('an unknown flag prints the error and sets the exit code', async () => {
+  // Arrange
+  const errors: string[] = []
+  const error = console.error
+  console.error = (message?: unknown): void => {
+    errors.push(String(message))
+  }
+  process.exitCode = undefined
+
+  try {
+    // Act
+    await main(['--nope'])
+
+    // Assert
+    assert.equal(errors[0], 'Unknown argument --nope')
+    assert.equal(process.exitCode, 1)
+  } finally {
+    console.error = error
+    process.exitCode = undefined
+  }
+})
+
+test('dry-run from the CLI reports the fixture and leaves Grok Build on disk', async () => {
+  // Arrange
+  const fixture = await buildFixture()
+  const lines: string[] = []
+  const log = console.log
+  console.log = (message?: unknown): void => {
+    lines.push(String(message))
+  }
+
+  try {
+    // Act
+    await main(['--app', fixture.appPath, '--dry-run'])
+
+    // Assert
+    assert.equal(
+      lines
+        .join('\n')
+        .includes('dry-run: 3 files, 5 replacements, resigned false'),
+      true,
+    )
+    assert.equal(
+      await fs.readFile(path.join(fixture.appPath, STRINGS_RELATIVE), 'utf8'),
+      ORIGINAL_STRINGS,
+    )
+  } finally {
+    console.log = log
+    await fs.rm(fixture.root, { recursive: true, force: true })
   }
 })
